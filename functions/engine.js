@@ -21,8 +21,9 @@ if(special&&q.zone==='center'){for(let k=0;k<4;k++){const x=k*18+8;if(at(b,x)!==
 if(r==='R'&&partner(p)!==a){for(let i=0;i<b.length;i++)if(b[i].owner===partner(p)&&b[i].zone==='reserve')add(exitReserve(b,i),`${label(b[i])} : sortir ton partenaire`,[i],'sortie');}
 if(r==='V'){for(let i=0;i<b.length;i++)for(let j=i+1;j<b.length;j++){const u=b[i],v=b[j];if((u.owner!==a&&v.owner!==a)||u.owner===v.owner||u.zone!=='track'||v.zone!=='track')continue;const target=u.owner===a?v:u;if(protectedAt(target))continue;const c=clone(b);[c[i].pos,c[j].pos]=[c[j].pos,c[i].pos];add(c,`Échanger ${label(u)} et ${label(v)}`,[i,j],'échange');}const i=middle(b);if(i!==-1&&b[i].owner===a){for(let j=0;j<b.length;j++){if(b[j].zone!=='track'||protectedAt(b[j])||b[j].owner===a)continue;const c=clone(b);c[i].zone='track';c[i].pos=b[j].pos;c[j].zone='center';c[j].pos=0;add(c,`Échanger ${label(b[i])} du milieu avec ${label(b[j])}`,[i,j],'échange');}}}
 if(r==='7'){for(const i of ids)for(const j of ids){if(i===j)continue;for(let n=1;n<7;n++){for(const z of forward(b,i,n)){if(z.b[j].zone==='reserve'||z.b[j].zone==='center')continue;for(const w of forward(z.b,j,7-n)){if(!z.enter&&!w.enter&&b[i].zone!=='home'&&z.b[j].zone!=='home')continue;add(w.b,`${label(b[i])} +${n} → ${loc(w.b[i])} ; ${label(b[j])} +${7-n} → ${loc(w.b[j])}`,[i,j],'7 partagé');}}}}}
-// An exchange is compulsory only when a Jack is chosen and an exchange exists.
-if(r==='V'&&out.some(x=>x.type==='échange'))return out.filter(x=>x.type==='échange');
+// A Jack offers +11 or exchange; exchange is mandatory if no forward move avoids a forced extra lap.
+const forcedLap=x=>x.type==='move'&&x.src.length===1&&b[x.src[0]].zone==='track'&&mod(start(b[x.src[0]].owner)-1-b[x.src[0]].pos)<val[r]&&!forward(b,x.src[0],val[r]).some(z=>z.enter);
+if(r==='V'&&out.some(x=>x.type==='échange')&&!out.some(x=>x.type!=='échange'&&!forcedLap(x)))return out.filter(x=>x.type==='échange');
 // Discard only when no move exists or every legal move requires another lap.
 const lapOnly=out.length>0&&val[r]>0&&out.every(x=>x.type==='move'&&x.src.length===1&&b[x.src[0]].zone==='track'&&mod(start(b[x.src[0]].owner)-1-b[x.src[0]].pos)<val[r]&&!forward(b,x.src[0],val[r]).some(z=>z.enter));
 const skipWithoutMove=r==='10'&&b.some(q=>q.owner===p&&q.zone!=='reserve');
