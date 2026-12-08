@@ -11,7 +11,7 @@ return {code:r.code,rev:r.rev,host:r.host===uid,seat,seats:r.seats.map(s=>({kind
 function publish(tx,ref,r){tx.set(ref,{json:JSON.stringify(r),updatedAt:new Date()});for(const s of r.seats)if(s.uid)tx.set(ref.collection('views').doc(s.uid),{json:JSON.stringify(view(r,s.uid))});}
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const codeNew=()=>Array.from({length:8},()=>alphabet[randomInt(alphabet.length)]).join('');
-exports.room=onCall({region:'us-central1',maxInstances:5},async req=>{
+exports.room=onCall({region:'northamerica-northeast1',maxInstances:5},async req=>{
 const uid=req.auth?.uid;if(!uid)fail('unauthenticated','Connexion nécessaire');const d=req.data||{};
 if(d.op==='create'){const kinds=d.kinds;if(!Array.isArray(kinds)||kinds.length!==4||kinds.filter(x=>x==='host').length!==1||kinds.filter(x=>x==='guest').length<1||kinds.some(x=>!['host','guest','bot'].includes(x)))fail('invalid-argument','Configuration invalide');
 for(let attempt=0;attempt<5;attempt++){const code=codeNew(),ref=db.collection('rooms').doc(code);const result=await db.runTransaction(async tx=>{if((await tx.get(ref)).exists)return null;const r={code,host:uid,rev:0,seats:kinds.map((kind,p)=>({kind,uid:kind==='host'?uid:null,name:kind==='host'?name(d.name):kind==='bot'?'IA '+names[p]:''})),game:null};publish(tx,ref,r);return view(r,uid);});if(result)return result;}fail('resource-exhausted','Réessaie');}
