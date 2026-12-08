@@ -221,7 +221,7 @@ function getOnlineClient(){
     const auth=b.getAuth(app);
     await auth.authStateReady();
     const user=auth.currentUser||(await b.signInAnonymously(auth)).user;
-    const call=c.httpsCallable(c.getFunctions(app,'us-central1'),'room');
+    const call=c.httpsCallable(c.getFunctions(app,'northamerica-northeast1'),'room');
     const db=d.getFirestore(app);
     return {uid:user.uid,request:async data=>(await call(data)).data,subscribe:(code,onView,onError)=>d.onSnapshot(d.doc(db,'rooms',code,'views',user.uid),snap=>{if(snap.exists())onView(JSON.parse(snap.data().json));},onError)};
   })().catch(e=>{onlineClientPromise=undefined;throw e;});
