@@ -8,7 +8,7 @@ initializeApp();const db=getFirestore();
 const fail=(code,msg)=>{throw new HttpsError(code,msg)};
 const name=x=>String(x??'').trim().slice(0,16)||'Joueur';
 function view(r,uid){const seat=r.seats.findIndex(s=>s.uid===uid),g=r.game;
-return {pings:r.pings||[],difficulty:r.difficulty||'normal',code:r.code,rev:r.rev,host:r.host===uid,seat,closed:r.closed||null,seats:r.seats.map(s=>({kind:s.kind,name:s.name,me:s.uid===uid})),game:g&&!r.closed?{...g,seat,deck:[],humans:[seat],revealed:true,hands:g.hands.map((h,p)=>p===seat?h:h.map(()=>({r:'?',s:''})))}:null};}
+return {chat:r.chat||[],chatSeq:r.chatSeq||0,pings:r.pings||[],difficulty:r.difficulty||'normal',code:r.code,rev:r.rev,host:r.host===uid,seat,closed:r.closed||null,seats:r.seats.map(s=>({kind:s.kind,name:s.name,me:s.uid===uid})),game:g&&!r.closed?{...g,seat,deck:[],humans:[seat],revealed:true,hands:g.hands.map((h,p)=>p===seat?h:h.map(()=>({r:'?',s:''})))}:null};}
 function publish(tx,ref,r){tx.set(ref,{json:JSON.stringify(r),updatedAt:new Date(),activeUids:!r.closed&&r.game?.win==null?r.seats.filter(s=>s.uid).map(s=>s.uid):[]});for(const s of r.seats)if(s.uid)tx.set(ref.collection('views').doc(s.uid),{json:JSON.stringify(view(r,s.uid))});}
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const codeNew=()=>Array.from({length:8},()=>alphabet[randomInt(alphabet.length)]).join('');
@@ -25,6 +25,16 @@ const code=String(d.code||'').toUpperCase();if(!/^[A-HJ-NP-Z2-9]{8}$/.test(code)
 const ref=db.collection('rooms').doc(code);
 return db.runTransaction(async tx=>{const snap=await tx.get(ref);if(!snap.exists)fail('not-found','Salon introuvable');const r=JSON.parse(snap.data().json);let p=r.seats.findIndex(s=>s.uid===uid);
 if(r.closed){if(p>=0&&d.op==='get')return view(r,uid);fail('failed-precondition','Ce salon est fermé');}
+if(d.op==='chat'){
+ if(p<0)fail('permission-denied','Invitation nécessaire');
+ if(!r.game)fail('failed-precondition','La partie n’a pas commencé');
+ const choices={"hello":"👋 Salut!","nice":"👏 Bien joué!","oops":"😅 Oups!","laugh":"😂","wow":"😮","thanks":"🙏 Merci!","gg":"🎉 Belle partie!"};if(typeof d.reaction!=='string'||!Object.hasOwn(choices,d.reaction)||d.text!==undefined||d.private!==undefined||d.target!==undefined)fail('invalid-argument','Choisis une réaction publique.');
+ const now=Date.now();r.chatLast=Array.isArray(r.chatLast)?r.chatLast:[0,0,0,0];if(now-(r.chatLast[p]||0)<1500)fail('resource-exhausted','Attends un instant avant une autre réaction.');
+ const message={seq:(r.chatSeq||0)+1,seat:p,name:r.seats[p].name,reaction:d.reaction,text:choices[d.reaction],at:now};r.chatSeq=message.seq;r.chatLast[p]=now;r.chat=[...(Array.isArray(r.chat)?r.chat:[]),message].slice(-40);
+ tx.update(ref,{json:JSON.stringify(r)});
+ for(const seat of r.seats)if(seat.uid)tx.set(ref.collection('views').doc(seat.uid),{json:JSON.stringify(view(r,seat.uid))});
+ return {chat:r.chat,chatSeq:r.chatSeq};
+}
 if(d.op==='ping'){
  if(p<0)fail('permission-denied','Invitation nécessaire');
  if(!r.game||r.game.win!==null)fail('failed-precondition','Partie inactive');
