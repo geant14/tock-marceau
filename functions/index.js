@@ -12,7 +12,7 @@ const validNick=x=>typeof x==='string'&&x.length>=2&&x.length<=16&&/^[\p{L}\p{M}
 function cleanProfile(data){return data&&validNick(data.nickname)&&avatars.includes(data.avatar)?{nickname:data.nickname,avatar:data.avatar}:null;}
 function view(r,uid){const seat=r.seats.findIndex(s=>s.uid===uid),g=r.game;
 return {chat:r.chat||[],chatSeq:r.chatSeq||0,pings:r.pings||[],difficulty:r.difficulty||'normal',code:r.code,rev:r.rev,host:r.host===uid,seat,closed:r.closed||null,seats:r.seats.map(s=>({kind:s.kind,name:s.name,avatar:avatars.includes(s.avatar)?s.avatar:null,me:s.uid===uid})),game:g&&!r.closed?{...g,seat,deck:[],humans:[seat],revealed:true,hands:g.hands.map((h,p)=>p===seat?h:h.map(()=>({r:'?',s:''})))}:null};}
-function publish(tx,ref,r){tx.set(ref,{json:JSON.stringify(r),updatedAt:new Date(),activeUids:!r.closed&&r.game?.win==null?r.seats.filter(s=>s.uid).map(s=>s.uid):[]});for(const s of r.seats)if(s.uid)tx.set(ref.collection('views').doc(s.uid),{json:JSON.stringify(view(r,s.uid))});}
+function publish(tx,ref,r){tx.set(ref,{json:JSON.stringify(r),updatedAt:new Date(),activeUids:!r.closed&&r.game?.win==null?r.seats.filter(s=>s.uid).map(s=>s.uid):[],finishedUids:r.game?.win!=null?r.seats.filter(s=>s.uid).map(s=>s.uid):[]});for(const s of r.seats)if(s.uid)tx.set(ref.collection('views').doc(s.uid),{json:JSON.stringify(view(r,s.uid))});}
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const codeNew=()=>Array.from({length:8},()=>alphabet[randomInt(alphabet.length)]).join('');
 const friendPattern=/^[A-HJ-NP-Z2-9]{12}$/;
@@ -77,6 +77,12 @@ if(d.op==='profileGet'||d.op==='profileSave'){
  const nickname=typeof d.nickname==='string'?d.nickname.normalize('NFC').trim().replace(/ +/g,' '):'';
  if(!validNick(nickname)||!avatars.includes(d.avatar))fail('invalid-argument','Choisis un pseudo de 2 à 16 caractères et un avatar proposé.');
  const profile={nickname,avatar:d.avatar};await profileRef.set({...profile,updatedAt:new Date()},{merge:true});return {profile};
+}
+if(d.op==='notifications'){
+ const rooms=db.collection('rooms');const [active,finished]=await Promise.all([rooms.where('activeUids','array-contains',uid).limit(50).get(),rooms.where('finishedUids','array-contains',uid).limit(50).get()]);
+ const result=[];for(const doc of [...active.docs,...finished.docs]){const data=doc.data();let r;try{r=JSON.parse(data.json);}catch(e){continue;}const seat=r.seats.findIndex(s=>s.uid===uid);if(seat<0)continue;const g=r.game;let kind=null;if(g?.win!=null)kind='finished';else if(!r.closed&&g?.turn===seat)kind='turn';else if(!r.closed&&!g&&r.host===uid&&r.seats.every(s=>s.kind==='bot'||s.uid))kind='ready';if(!kind)continue;
+ result.push({kind,code:r.code,rev:r.rev,turnSeq:g?.lastMove?.seq||0,won:kind==='finished'?g.win===seat%2:null,players:r.seats.map(s=>s.name||'Place libre'),at:data.updatedAt?.toMillis?.()||0});}
+ result.sort((a,b)=>b.at-a.at);return {rooms:result,limited:active.size===50||finished.size===50};
 }
 if(d.op==='list'){
  const result=await db.collection('rooms').where('activeUids','array-contains',uid).limit(50).get();
