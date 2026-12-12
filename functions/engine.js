@@ -40,7 +40,29 @@ function chooseBotMove(b,p,h,difficulty,random=Math.random){const level=normaliz
 const {randomInt}=require('node:crypto');
 function deckSecure(){const d=[];for(const suit of ['♠','♥','♣','♦'])for(const r of ranks.slice(0,13))d.push({r,s:suit});for(let i=0;i<4;i++)d.push({r:'JOKER',s:'★'});for(let i=d.length-1;i>0;i--){const j=randomInt(i+1);[d[i],d[j]]=[d[j],d[i]];}return d;}
 function deal(g){g.turn=(g.dealer+1)%4;for(let k=0;k<[5,5,4][g.deal];k++)for(let t=1;t<=4;t++)g.hands[(g.dealer+t)%4].push(g.deck.pop());}
-function init(seats,difficulty='normal'){const g={difficulty:normalizeDifficulty(difficulty),playerNames:seats.map((s,p)=>s.name||names[p]),b:Array.from({length:16},(_,id)=>({id,owner:Math.floor(id/4),zone:'reserve',pos:-1})),hands:[[],[],[],[]],deck:deckSecure(),dealer:0,turn:1,deal:0,round:1,skip:false,logs:[],discards:[[],[],[],[]],win:null};deal(g);return g;}
-function apply(g,ci,ai){const p=g.turn,card=g.hands[p][ci];if(!Number.isInteger(ci)||!card)throw Error('Carte invalide');const act=g.skip?null:actionsFor(g.b,p,card.r)[ai];if(!g.skip&&(!Number.isInteger(ai)||!act))throw Error('Coup illégal');const wasSkip=g.skip;const captures=act&&!wasSkip?captureSummary(g.b,act.b):'';g.lastMove={seq:(g.lastMove?.seq||0)+1,rank:card.r,src:act?.src||[],type:act?.type||'défausse',player:p};g.hands[p].splice(ci,1);g.discards[p].push({...card,round:g.round,deal:g.deal,kind:wasSkip?'skip':act?.type==='défausse'?'none':'played'});if(wasSkip){g.skip=false;}else{g.b=act.b;g.skip=act.skip;}g.logs.unshift(g.playerNames[p]+' · '+card.r+card.s+' · '+(wasSkip?'Passe son tour':act.desc+captures));g.logs=g.logs.slice(0,80);for(let t=0;t<2;t++)if(countHome(g.b,t)+countHome(g.b,t+2)===8){g.win=t;return;}if(g.hands.every(h=>!h.length)){if(g.deal===2){g.deal=0;g.round++;g.dealer=(g.dealer+1)%4;g.deck=deckSecure();g.discards=[[],[],[],[]];}else g.deal++;deal(g);}else do{g.turn=(g.turn+1)%4;}while(!g.hands[g.turn].length);}
+// Statistics v1: older games without tracking are not counted.
+function initStats(now=Date.now()){return {version:1,startedAt:now,turnAt:now,totalTurns:0,players:Array.from({length:4},()=>({turns:0,moves:0,discards:0,skipped:0,captures:0,enemyCaptures:0,allyCaptures:0,selfCaptures:0,lost:0,home:0,partnerHome:0,partnerExits:0,helpReceived:0,swaps:0,center:0,splits:0,skipGiven:0,helpTurns:0,maxCapture:0,ownHomeAt:null,allOutAt:null,turnMs:0,byVictim:[0,0,0,0],lostTo:[0,0,0,0]}))};}
+function trackStats(g,act,now=Date.now()){
+ const t=g.stats;if(t?.version!==1)return;const p=g.turn,m=t.players[p],before=g.b,after=act?.b||before;
+ t.totalTurns++;m.turns++;m.turnMs+=Math.max(0,now-t.turnAt);t.turnAt=now;
+ if(countHome(before,p)===4)m.helpTurns++;
+ if(g.skip){m.skipped++;return;}
+ if(!act?.src.length)m.discards++;else m.moves++;
+ if(act?.type==='échange')m.swaps++;
+ if(act?.type==='milieu')m.center++;
+ if(act?.type==='7 partagé')m.splits++;
+ if(act?.skip)m.skipGiven++;
+ let captured=0;
+ for(let i=0;i<before.length;i++){
+  const q=before[i],v=after[i],owner=q.owner;
+  if(q.zone!=='reserve'&&v.zone==='reserve'){captured++;m.captures++;m.byVictim[owner]++;t.players[owner].lost++;t.players[owner].lostTo[p]++;if(owner===p)m.selfCaptures++;else if(owner%2===p%2)m.allyCaptures++;else m.enemyCaptures++;}
+  if(q.zone!=='home'&&v.zone==='home'){m.home++;if(owner===partner(p))m.partnerHome++;}
+  if(act?.type==='sortie'&&q.zone==='reserve'&&v.zone==='track'&&owner===partner(p)){m.partnerExits++;t.players[owner].helpReceived++;}
+ }
+ m.maxCapture=Math.max(m.maxCapture,captured);
+ for(let k=0;k<4;k++){const x=t.players[k];if(x.ownHomeAt===null&&countHome(after,k)===4)x.ownHomeAt=x.turns;if(x.allOutAt===null&&after.filter(q=>q.owner===k&&q.zone!=='reserve').length===4)x.allOutAt=x.turns;}
+}
+function init(seats,difficulty='normal'){const g={difficulty:normalizeDifficulty(difficulty),playerNames:seats.map((s,p)=>s.name||names[p]),b:Array.from({length:16},(_,id)=>({id,owner:Math.floor(id/4),zone:'reserve',pos:-1})),hands:[[],[],[],[]],deck:deckSecure(),dealer:0,turn:1,deal:0,round:1,skip:false,logs:[],discards:[[],[],[],[]],win:null,stats:initStats()};deal(g);return g;}
+function apply(g,ci,ai){const p=g.turn,card=g.hands[p][ci];if(!Number.isInteger(ci)||!card)throw Error('Carte invalide');const act=g.skip?null:actionsFor(g.b,p,card.r)[ai];if(!g.skip&&(!Number.isInteger(ai)||!act))throw Error('Coup illégal');const wasSkip=g.skip;trackStats(g,act);const captures=act&&!wasSkip?captureSummary(g.b,act.b):'';g.lastMove={seq:(g.lastMove?.seq||0)+1,rank:card.r,src:act?.src||[],type:act?.type||'défausse',player:p};g.hands[p].splice(ci,1);g.discards[p].push({...card,round:g.round,deal:g.deal,kind:wasSkip?'skip':act?.type==='défausse'?'none':'played'});if(wasSkip){g.skip=false;}else{g.b=act.b;g.skip=act.skip;}g.logs.unshift(g.playerNames[p]+' · '+card.r+card.s+' · '+(wasSkip?'Passe son tour':act.desc+captures));g.logs=g.logs.slice(0,80);for(let t=0;t<2;t++)if(countHome(g.b,t)+countHome(g.b,t+2)===8){g.win=t;return;}if(g.hands.every(h=>!h.length)){if(g.deal===2){g.deal=0;g.round++;g.dealer=(g.dealer+1)%4;g.deck=deckSecure();g.discards=[[],[],[],[]];}else g.deal++;deal(g);}else do{g.turn=(g.turn+1)%4;}while(!g.hands[g.turn].length);}
 function bot(g){const p=g.turn,h=g.hands[p];if(g.skip)return apply(g,Math.max(0,h.findIndex(c=>!['A','R','JOKER'].includes(c.r))),0);const best=chooseBotMove(g.b,p,h,g.difficulty);if(!best)throw Error('Aucun coup IA');apply(g,best.ci,best.ai);}
 module.exports={init,apply,bot,actionsFor,names,chooseBotMove};
