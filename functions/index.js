@@ -10,8 +10,8 @@ const name=x=>String(x??'').trim().slice(0,16)||'Joueur';
 const avatars=['comet','crown','shield','bolt','star','moon','clover','diamond'];
 const validNick=x=>typeof x==='string'&&x.length>=2&&x.length<=16&&/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} _'’\-]*$/u.test(x);
 function cleanProfile(data){return data&&validNick(data.nickname)&&avatars.includes(data.avatar)?{nickname:data.nickname,avatar:data.avatar}:null;}
-function view(r,uid){const seat=r.seats.findIndex(s=>s.uid===uid),g=r.game;
-return {chat:r.chat||[],chatSeq:r.chatSeq||0,pings:r.pings||[],difficulty:r.difficulty||'normal',code:r.code,rev:r.rev,host:r.host===uid,seat,closed:r.closed||null,seats:r.seats.map(s=>({kind:s.kind,name:s.name,avatar:avatars.includes(s.avatar)?s.avatar:null,me:s.uid===uid})),game:g&&!r.closed?{...g,seat,deck:[],humans:[seat],revealed:true,hands:g.hands.map((h,p)=>p===seat?h:h.map(()=>({r:'?',s:''})))}:null};}
+function view(r,uid){const seat=r.seats.findIndex(s=>s.uid===uid),g=r.game;if(seat<0)fail('permission-denied','Invitation nécessaire');const publicGame=g?{...g}:null;if(publicGame)delete publicGame.stats;
+return {chat:r.chat||[],chatSeq:r.chatSeq||0,pings:r.pings||[],difficulty:r.difficulty||'normal',code:r.code,rev:r.rev,host:r.host===uid,seat,closed:r.closed||null,seats:r.seats.map(s=>({kind:s.kind,name:s.name,avatar:avatars.includes(s.avatar)?s.avatar:null,me:s.uid===uid})),game:g&&!r.closed?{...publicGame,seat,deck:[],humans:[seat],revealed:true,hands:g.hands.map((h,p)=>p===seat?h:h.map(()=>({r:'?',s:''})))}:null};}
 function publish(tx,ref,r){tx.set(ref,{json:JSON.stringify(r),updatedAt:new Date(),activeUids:!r.closed&&r.game?.win==null?r.seats.filter(s=>s.uid).map(s=>s.uid):[],finishedUids:r.game?.win!=null?r.seats.filter(s=>s.uid).map(s=>s.uid):[]});for(const s of r.seats)if(s.uid)tx.set(ref.collection('views').doc(s.uid),{json:JSON.stringify(view(r,s.uid))});}
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const codeNew=()=>Array.from({length:8},()=>alphabet[randomInt(alphabet.length)]).join('');
@@ -66,8 +66,26 @@ async function socialAction(uid,d){
   tx.set(ownRef,own);tx.set(otherRef,other);return {ok:true};
  });
 }
+// Preliminary abuse protection. Per-instance limits are not a global quota.
+const allowedOps=new Set(['socialList','presence','friendRequest','friendAccept','friendRemove','friendBlock','friendUnblock','friendInvite','inviteDismiss','profileGet','profileSave','notifications','list','create','get','join','transfer','claim','chat','ping','close','leave','start','play','bot']);
+const limitedOps={create:['create',6],transfer:['transfer',6],claim:['claim',12],join:['join',20],notifications:['poll',30],list:['poll',30],socialList:['poll',30],presence:['poll',30],friendRequest:['socialWrite',20],friendAccept:['socialWrite',20],friendRemove:['socialWrite',20],friendBlock:['socialWrite',20],friendUnblock:['socialWrite',20],friendInvite:['socialWrite',20],inviteDismiss:['socialWrite',20],profileSave:['socialWrite',20]};
+const rateWindows=new Map();
+function consumeRate(uid,bucket,limit,now=Date.now()){
+ const key=uid+':'+bucket;let entry=rateWindows.get(key);
+ if(!entry||now-entry.start>=60000){entry={start:now,count:0};rateWindows.delete(key);rateWindows.set(key,entry);}
+ if(entry.count>=limit)fail('resource-exhausted','Trop de requêtes. Réessaie dans un instant.');
+ entry.count++;
+ while(rateWindows.size>4096)rateWindows.delete(rateWindows.keys().next().value);
+}
+function validateRequest(uid,d){
+ if(!d||typeof d!=='object'||Array.isArray(d)||typeof d.op!=='string'||!allowedOps.has(d.op))fail('invalid-argument','Action inconnue.');
+ if(JSON.stringify(d).length>4096)fail('invalid-argument','Requête trop volumineuse.');
+ consumeRate(uid,'all',180);
+ const policy=limitedOps[d.op];if(policy)consumeRate(uid,policy[0],policy[1]);
+}
+
 exports.room=onCall({region:'northamerica-northeast1',minInstances:0,maxInstances:2},async req=>{
-const uid=req.auth?.uid;if(!uid)fail('unauthenticated','Connexion nécessaire');const d=req.data||{};
+const uid=req.auth?.uid;if(!uid)fail('unauthenticated','Connexion nécessaire');const d=req.data;validateRequest(uid,d);
 const permanent=!!req.auth.token?.firebase?.sign_in_provider&&req.auth.token.firebase.sign_in_provider!=='anonymous';
 if(['socialList','presence','friendRequest','friendAccept','friendRemove','friendBlock','friendUnblock','friendInvite','inviteDismiss'].includes(d.op)){if(!permanent)fail('permission-denied','Connecte-toi avec un compte permanent.');return socialAction(uid,d);}
 if(d.op==='profileGet'||d.op==='profileSave'){
