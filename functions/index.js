@@ -116,6 +116,7 @@ if(d.op==='statsGet'||d.op==='statsSync'){
  if(!permanent)fail('permission-denied','Connecte-toi avec un compte permanent.');
  const games=db.collection('playerStats').doc(uid).collection('games');
  if(d.op==='statsSync'){
+  if(d.ownerUid!==uid)fail('permission-denied','Le compte du résultat ne correspond pas au compte connecté.');
   const result=cleanLocalStat(d.result),ref=games.doc('local-'+result.id);
   await db.runTransaction(async tx=>{if(!(await tx.get(ref)).exists)tx.set(ref,result);});return {ok:true,id:result.id};
  }
