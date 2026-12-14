@@ -29,9 +29,6 @@ async function session(i,room=null){
  await wait(page,()=>!!onlineView&&!onlineBusy);
  return page;
 }
-async function pulse(page){
- await page.evaluate(async()=>{clearTimeout(roomPulseTimer);roomPulseTimer=null;await roomPulse();});
-}
 async function resume(page){
  await idle(page);
  await page.getByRole('button',{name:'Reprendre le contrôle',exact:true}).click({timeout});
@@ -56,9 +53,11 @@ try{
  await current.getByRole('button',{name:'Prendre une pause IA',exact:true}).click({timeout});
  await wait(current,()=>onlineView?.seats[onlineView.seat].relay==='personal');
  await wait(host,n=>(onlineView?.game?.lastMove?.seq||0)>n,seq);
+ await wait(current,n=>(onlineView?.game?.lastMove?.seq||0)>n,seq);
  await resume(current);
  console.log('OK: personal relay, actual AI move and owner resume');
  // Disconnect the current human without voluntarily delegating.
+ await wait(host,seat=>!onlineView.seats[seat]?.relay,seat);
  const next=(await view(host)).game.turn,absent=bySeat.get(next);
  const entry=sessions.find(s=>s.page===absent);
  const observers=pages.filter(p=>p!==absent);
@@ -68,7 +67,7 @@ try{
  const start=Date.now();
  let proposal=null;
  while(Date.now()-start<125000){
-  await Promise.all(observers.map(pulse));
+  // The real client already sends a presence pulse every 20 seconds.
   const p=(await view(voter)).continuity?.proposal;
   if(p?.target===next&&p.eligible.length===3){proposal=p;break;}
   await new Promise(r=>setTimeout(r,5000));
@@ -87,6 +86,7 @@ try{
  await returned.goto(URL,{waitUntil:'domcontentloaded'});
  await returned.evaluate(async()=>{await openOnlineSetup();});
  await returned.getByRole('button',{name:'Jouer en tant qu’invité',exact:true}).click({timeout});
+ await returned.locator('#onlineSetupMode').waitFor({state:'visible',timeout});
  await returned.evaluate(c=>connectOnline('get',c),code);
  await wait(returned,seat=>onlineView?.seat===seat&&!!onlineView.seats[seat].relay,next);
  await resume(returned);
@@ -104,9 +104,11 @@ try{
  let newHost=null;
  for(const p of others)if((await view(p)).host)newHost=p;
  assert.ok(newHost,'Host succession missing');
- await Promise.all(others.map(pulse));
+ // Observe the current proposal from the real subscription and pulse loop.
  for(const p of others.slice(0,2)){
-  await p.evaluate(()=>voteRelay(true));
+  await wait(p,seat=>onlineView?.continuity?.proposal?.target===seat&&onlineView.continuity.proposal.eligible.includes(onlineView.seat),hostSeat);
+  await p.getByRole('button',{name:'Continuer avec l’IA',exact:true}).click({timeout});
+  await wait(p,seat=>onlineView?.seats[seat]?.replacement||onlineView?.continuity?.proposal?.yes.includes(onlineView.seat),hostSeat);
   await idle(p);
  }
  await wait(newHost,seat=>onlineView?.seats[seat]?.replacement===true,hostSeat);
