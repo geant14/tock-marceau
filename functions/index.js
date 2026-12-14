@@ -6,7 +6,7 @@ const digest=x=>createHash('sha256').update(x).digest('hex');
 const {init,apply,bot,names}=require('./engine');
 initializeApp();const db=getFirestore();
 const fail=(code,msg)=>{throw new HttpsError(code,msg)};
-const name=x=>String(x??'').trim().slice(0,16)||'Joueur';
+const name=x=>{const n=typeof x==='string'?x.normalize('NFC').trim().replace(/ +/g,' '):'';if(!n)return 'Joueur';if(!validNick(n))fail('invalid-argument','Choisis un nom de 2 à 16 caractères, sans caractères spéciaux.');return n;};
 const avatars=['comet','crown','shield','bolt','star','moon','clover','diamond'];
 const validNick=x=>typeof x==='string'&&x.length>=2&&x.length<=16&&/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} _'’\-]*$/u.test(x);
 function cleanProfile(data){return data&&validNick(data.nickname)&&avatars.includes(data.avatar)?{nickname:data.nickname,avatar:data.avatar}:null;}
@@ -52,6 +52,15 @@ const profileRef=uid=>db.collection('profiles').doc(uid);
 const codeRef=code=>db.collection('friendCodes').doc(code);
 const presenceRef=uid=>db.collection('presence').doc(uid);
 const socialData=s=>({edges:Array.isArray(s?.edges)?s.edges:[],invites:Array.isArray(s?.invites)?s.invites.filter(i=>i.expires>Date.now()):[]});
+// Transactional bilateral checks for all human seats.
+async function checkRoomCompatibility(tx,ids){
+ const users=[...new Set(ids.filter(Boolean))];if(users.length<2)return;
+ const snapshots=await Promise.all(users.map(uid=>tx.get(socialRef(uid))));
+ for(let i=0;i<users.length;i++){
+  const edges=socialData(snapshots[i].data()).edges;
+  if(edges.some(e=>e.state==='blocked'&&e.uid!==users[i]&&users.includes(e.uid)))fail('failed-precondition','Ce salon n’est pas disponible pour cette combinaison de joueurs.');
+ }
+}
 async function ensureFriendCode(uid){
  for(let n=0;n<5;n++){const candidate=friendCode();const result=await db.runTransaction(async tx=>{const ref=profileRef(uid),p=(await tx.get(ref)).data();if(!cleanProfile(p))fail('failed-precondition','Crée ton profil avant d’ajouter des amis.');if(friendPattern.test(p.friendCode||''))return p.friendCode;const c=codeRef(candidate);if((await tx.get(c)).exists)return null;tx.set(c,{uid});tx.set(ref,{friendCode:candidate},{merge:true});return candidate;});if(result)return result;}
  fail('resource-exhausted','Réessaie dans un instant.');
@@ -90,6 +99,7 @@ async function socialAction(uid,d){
     if(typeof d.code!=='string'||!/^[A-HJ-NP-Z2-9]{8}$/.test(d.code)||!Number.isInteger(d.seat)||d.seat<0||d.seat>3)fail('invalid-argument','Salon invalide.');
     const room=await tx.get(db.collection('rooms').doc(d.code));if(!room.exists)fail('not-found','Salon introuvable');const r=JSON.parse(room.data().json);
     if(r.host!==uid||r.closed||r.game||r.seats.some(s=>s.uid===target)||r.seats[d.seat]?.kind!=='guest'||r.seats[d.seat]?.uid)fail('failed-precondition','Place indisponible.');
+    await checkRoomCompatibility(tx,[...r.seats.map(s=>s.uid),target]);
     const id=d.code+'-'+d.seat+'-'+ownCode;if(!other.invites.some(i=>i.id===id)){if(other.invites.length>=30)fail('resource-exhausted','Trop d’invitations en attente.');other.invites.push({id,code:d.code,seat:d.seat,from:uid,fromCode:ownCode,expires:Date.now()+2*60*60*1000});}
    }else fail('invalid-argument','Action inconnue.');
   }
@@ -98,7 +108,7 @@ async function socialAction(uid,d){
 }
 // Preliminary abuse protection. Per-instance limits are not a global quota.
 const allowedOps=new Set(['socialList','presence','friendRequest','friendAccept','friendRemove','friendBlock','friendUnblock','friendInvite','inviteDismiss','profileGet','profileSave','statsGet','statsSync','notifications','list','create','get','join','transfer','claim','chat','ping','close','leave','start','rematch','play','bot']);
-const limitedOps={rematch:['rematch',12],statsGet:['statsRead',8],statsSync:['statsSync',20],create:['create',6],transfer:['transfer',6],claim:['claim',12],join:['join',20],notifications:['poll',30],list:['poll',30],socialList:['poll',30],presence:['poll',30],friendRequest:['socialWrite',20],friendAccept:['socialWrite',20],friendRemove:['socialWrite',20],friendBlock:['socialWrite',20],friendUnblock:['socialWrite',20],friendInvite:['socialWrite',20],inviteDismiss:['socialWrite',20],profileSave:['socialWrite',20]};
+const limitedOps={get:['get',40],play:['play',40],bot:['bot',60],chat:['chat',20],ping:['ping',25],rematch:['rematch',12],statsGet:['statsRead',8],statsSync:['statsSync',20],create:['create',6],transfer:['transfer',6],claim:['claim',12],join:['join',20],notifications:['poll',30],list:['poll',30],socialList:['poll',30],presence:['poll',30],friendRequest:['socialWrite',20],friendAccept:['socialWrite',20],friendRemove:['socialWrite',20],friendBlock:['socialWrite',20],friendUnblock:['socialWrite',20],friendInvite:['socialWrite',20],inviteDismiss:['socialWrite',20],profileSave:['socialWrite',20]};
 const rateWindows=new Map();
 function consumeRate(uid,bucket,limit,now=Date.now()){
  const key=uid+':'+bucket;let entry=rateWindows.get(key);
@@ -109,7 +119,7 @@ function consumeRate(uid,bucket,limit,now=Date.now()){
 }
 function validateRequest(uid,d){
  if(!d||typeof d!=='object'||Array.isArray(d)||typeof d.op!=='string'||!allowedOps.has(d.op))fail('invalid-argument','Action inconnue.');
- if(JSON.stringify(d).length>4096)fail('invalid-argument','Requête trop volumineuse.');
+ if(Buffer.byteLength(JSON.stringify(d),'utf8')>4096)fail('invalid-argument','Requête trop volumineuse.');
  consumeRate(uid,'all',180);
  const policy=limitedOps[d.op];if(policy)consumeRate(uid,policy[0],policy[1]);
 }
@@ -175,13 +185,13 @@ if(d.op==='ping'){
  return {ping};
 }
 if(d.op==='transfer'){if(p<0)fail('permission-denied','Invitation nécessaire');const token=randomBytes(16).toString('hex');r.seats[p].transfer={hash:digest(token),expires:Date.now()+10*60*1000};tx.set(ref,{json:JSON.stringify(r),updatedAt:new Date()},{merge:true});return {token};}
-if(d.op==='claim'){const token=String(d.token||'');if(!/^[a-f0-9]{32}$/.test(token))fail('invalid-argument','Code de transfert invalide');const h=digest(token);const target=r.seats.findIndex(s=>s.uid&&s.transfer?.hash===h&&s.transfer.expires>Date.now());if(target<0)fail('permission-denied','Code expiré ou invalide');if(p>=0&&p!==target)fail('failed-precondition','Tu occupes déjà une autre place dans ce salon');const old=r.seats[target].uid;if(old!==uid&&r.game?.win===null)saveStat(tx,r,target,'interrupted');if(old!==uid)r.rematchVotes=[];r.seats[target].uid=uid;r.seats[target].permanent=permanent;delete r.seats[target].transfer;if(r.host===old)r.host=uid;if(old!==uid)tx.delete(ref.collection('views').doc(old));r.rev++;publish(tx,ref,r);return view(r,uid);}
-if(d.op==='join'){if(p>=0)return view(r,uid);if(r.game)fail('failed-precondition','Partie déjà commencée');p=Number.isInteger(d.seat)?d.seat:r.seats.findIndex(s=>s.kind==='guest'&&!s.uid);if(!r.seats[p]||r.seats[p].kind!=='guest'||r.seats[p].uid)fail('failed-precondition','Place indisponible');r.seats[p].uid=uid;r.seats[p].name=playerProfile?.nickname||name(d.name);r.seats[p].avatar=playerProfile?.avatar||null;r.seats[p].permanent=permanent;}
+if(d.op==='claim'){const token=String(d.token||'');if(!/^[a-f0-9]{32}$/.test(token))fail('invalid-argument','Code de transfert invalide');const h=digest(token);const target=r.seats.findIndex(s=>s.uid&&s.transfer?.hash===h&&s.transfer.expires>Date.now());if(target<0)fail('permission-denied','Code expiré ou invalide');if(p>=0&&p!==target)fail('failed-precondition','Tu occupes déjà une autre place dans ce salon');const old=r.seats[target].uid;if(old!==uid)await checkRoomCompatibility(tx,r.seats.map((s,k)=>k===target?uid:s.uid));if(old!==uid&&r.game?.win===null)saveStat(tx,r,target,'interrupted');if(old!==uid)r.rematchVotes=[];r.seats[target].uid=uid;r.seats[target].permanent=permanent;delete r.seats[target].transfer;if(r.host===old)r.host=uid;if(old!==uid)tx.delete(ref.collection('views').doc(old));r.rev++;publish(tx,ref,r);return view(r,uid);}
+if(d.op==='join'){if(p>=0)return view(r,uid);if(r.game)fail('failed-precondition','Partie déjà commencée');p=Number.isInteger(d.seat)?d.seat:r.seats.findIndex(s=>s.kind==='guest'&&!s.uid);if(!r.seats[p]||r.seats[p].kind!=='guest'||r.seats[p].uid)fail('failed-precondition','Place indisponible');await checkRoomCompatibility(tx,[...r.seats.map(s=>s.uid),uid]);r.seats[p].uid=uid;r.seats[p].name=playerProfile?.nickname||name(d.name);r.seats[p].avatar=playerProfile?.avatar||null;r.seats[p].permanent=permanent;}
 else{if(p<0)fail('permission-denied','Invitation nécessaire');if(d.op==='get')return view(r,uid);if(d.rev!==r.rev)fail('aborted','État périmé');
 if(d.op==='close'){if(r.host!==uid)fail('permission-denied','Seul l’hôte peut fermer le salon');if(r.game?.win===null)for(let k=0;k<4;k++)saveStat(tx,r,k,k===p?'abandoned':'interrupted');r.closed={by:r.seats[p].name,at:Date.now(),completed:r.game?.win!=null};}
 else if(d.op==='leave'){if(r.host===uid)fail('failed-precondition','L’hôte doit fermer le salon');const seat=r.seats[p];r.rematchVotes=[];if(r.game&&r.game.win===null){saveStat(tx,r,p,'abandoned');r.statMixed=true;r.seats[p]={kind:'bot',uid:null,name:'IA '+names[p]};r.game.playerNames[p]=r.seats[p].name;r.game.logs.unshift(seat.name+' quitte la partie; l’IA prend sa place.');}else if(!r.game){r.seats[p]={kind:'guest',uid:null,name:''};}else{r.seats[p]={kind:'guest',uid:null,name:seat.name};}tx.delete(ref.collection('views').doc(uid));r.rev++;publish(tx,ref,r);return {left:true};}
-else if(d.op==='start'){if(r.host!==uid||r.game||r.seats.some(s=>s.kind!=='bot'&&!s.uid))fail('failed-precondition','Attends les invités');r.seats[p].permanent=permanent;startGame(r);}
-else if(d.op==='rematch'){voteRematch(tx,r,p,uid,permanent,d.ready);}
+else if(d.op==='start'){if(r.host!==uid||r.game||r.seats.some(s=>s.kind!=='bot'&&!s.uid))fail('failed-precondition','Attends les invités');await checkRoomCompatibility(tx,r.seats.map(s=>s.uid));r.seats[p].permanent=permanent;startGame(r);}
+else if(d.op==='rematch'){if(d.ready===true&&rematchAvailable(r))await checkRoomCompatibility(tx,r.seats.map(s=>s.uid));voteRematch(tx,r,p,uid,permanent,d.ready);}
 else if(d.op==='play'||d.op==='bot'){const g=r.game;if(!g||g.win!==null)fail('failed-precondition','Partie inactive');if(d.op==='play'){if(g.turn!==p)fail('permission-denied','Pas ton tour');try{apply(g,d.ci,d.ai)}catch(e){fail('invalid-argument',e.message);}}else{if(r.seats[g.turn].kind!=='bot')fail('failed-precondition','Tour humain');bot(g);}saveFinishedStats(tx,r);}
 else fail('invalid-argument','Action inconnue');}
 r.rev++;publish(tx,ref,r);return view(r,uid);});});
