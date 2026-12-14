@@ -311,4 +311,5 @@ r.rev++;publish(tx,ref,r);return view(r,uid);});});
 // Separate scheduled function; no client-callable deletion endpoint.
 const {onSchedule}=require('firebase-functions/v2/scheduler');
 const {SCHEDULE,dailyRoomReport}=require('./room-maintenance');
-exports.roomMaintenance=onSchedule(SCHEDULE,async()=>{await dailyRoomReport(db,FieldPath.documentId());});
+// Enable only the validated, transaction-guarded cleanup of never-started lobbies.
+exports.roomMaintenance=onSchedule(SCHEDULE,async()=>{await dailyRoomReport(db,FieldPath.documentId(),{apply:true});});
