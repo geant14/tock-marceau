@@ -12,6 +12,48 @@ const wait=(page,fn,arg,ms=timeout)=>page.waitForFunction(fn,arg,{timeout:ms});
 const view=page=>page.evaluate(()=>onlineView);
 const request=(page,data)=>page.evaluate(async d=>(await getOnlineClient()).request(d),data);
 const idle=page=>wait(page,()=>!onlineBusy&&!dealAnimation&&!botAnimation);
+async function deniedCall(page,data,label){
+ const result=await page.evaluate(async data=>{
+  try{await (await getOnlineClient()).request(data);return 'allowed';}
+  catch(e){return e?.code||'unknown';}
+ },data);
+ assert.equal(result,'functions/permission-denied',label);
+}
+async function deniedRead(page,path,label){
+ const result=await page.evaluate(async path=>{
+  const {d,app}=await getAuthContext();
+  try{await d.getDocFromServer(d.doc(d.getFirestore(app),...path));return 'allowed';}
+  catch(e){return e?.code||'unknown';}
+ },path);
+ assert.equal(result,'permission-denied',label);
+}
+async function checkPrivateViews(pages,code){
+ const ids=await Promise.all(pages.map(page=>page.evaluate(async()=>(await getOnlineClient()).uid)));
+ for(let i=0;i<pages.length;i++){
+  const page=pages[i],v=await view(page);
+  assert.equal(v.game.deck.length,0,'Deck must remain secret');
+  assert.ok(v.game.hands[v.seat].length>0,'Own hand should be present');
+  assert.ok(v.game.hands[v.seat].every(c=>c.r!=='?'),'Own hand should be readable');
+  assert.ok(v.game.hands.every((h,p)=>p===v.seat||h.every(c=>c.r==='?'&&c.s==='')),'Other hands must be masked');
+  await deniedRead(page,['rooms',code],'Raw room must not be accessible to players');
+  await deniedRead(page,['rooms',code,'views',ids[(i+1)%pages.length]],'Another player view must not be accessible');
+ }
+ const own=await pages[0].evaluate(async code=>{
+  const {d,app,auth}=await getAuthContext(),db=d.getFirestore(app);
+  const snap=await d.getDocFromServer(d.doc(db,'rooms',code,'views',auth.currentUser.uid));
+  const data=JSON.parse(snap.data().json);
+  return {exists:snap.exists(),hidden:data.game.hands.every((h,p)=>p===data.seat||h.every(c=>c.r==='?'&&c.s==='')),deck:data.game.deck.length};
+ },code);
+ assert.deepEqual(own,{exists:true,hidden:true,deck:0},'Own stored view must be readable and masked');
+ // Harmless merge marker in our own disposable room only; never touch other rooms.
+ const write=await pages[0].evaluate(async code=>{
+  const {d,app}=await getAuthContext();
+  try{await d.setDoc(d.doc(d.getFirestore(app),'rooms',code),{securitySmokeProbe:true},{merge:true});return 'allowed';}
+  catch(e){return e?.code||'unknown';}
+ },code);
+ assert.equal(write,'permission-denied','Direct room writes must be denied');
+ console.log('OK: hidden cards and deck, private Firestore views and denied direct writes');
+}
 async function session(i,room=null){
  const context=await browser.newContext();
  const page=await context.newPage();
@@ -21,7 +63,11 @@ async function session(i,room=null){
  if(!room)await page.evaluate(()=>openOnlineSetup());
  await page.getByRole('button',{name:'Jouer en tant qu’invité',exact:true}).click({timeout});
  await page.locator('#onlineName').fill('TestAuto '+i,{timeout});
- if(room)await page.getByRole('button',{name:'Rejoindre la partie',exact:true}).click({timeout});
+ if(room){
+  await deniedCall(page,{op:'get',code:room},'Unjoined account must not read room through callable');
+  await deniedRead(page,['rooms',room],'Unjoined account must not read raw room');
+  await page.getByRole('button',{name:'Rejoindre la partie',exact:true}).click({timeout});
+ }
  else{
   await page.locator('#onlineSetupMode').selectOption('four');
   await page.getByRole('button',{name:'Créer mon salon privé',exact:true}).click({timeout});
@@ -43,12 +89,18 @@ try{
  for(const p of pages)await wait(p,()=>!!onlineView?.game&&!!onlineView.continuity);
  await Promise.all(pages.map(idle));
  console.log('OK: four anonymous sessions joined and started a private game');
+ console.log('OK: authenticated nonmembers cannot read a private room before joining');
+ await checkPrivateViews(pages,code);
  const initial=await view(host),seat=initial.game.turn;
  // Seat mapping is read from server, not color order.
  const bySeat=new Map();
  for(const page of pages)bySeat.set((await view(page)).seat,page);
  const current=bySeat.get(seat);
  assert.ok(current);
+ const nonturn=bySeat.get((seat+1)%4);
+ const nonturnView=await view(nonturn);
+ await deniedCall(nonturn,{op:'play',code,rev:nonturnView.rev,ci:0,ai:0},'Non-active player must not play a card');
+ console.log('OK: server denies playing out of turn');
  const seq=initial.game.lastMove?.seq||0;
  await current.getByRole('button',{name:'Prendre une pause IA',exact:true}).click({timeout});
  await wait(current,()=>onlineView?.seats[onlineView.seat].relay==='personal');
