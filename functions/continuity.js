@@ -2,6 +2,8 @@
 // Pure, server-clock-driven policy. No Firebase calls or board mutations.
 const WARN_MS=45000, DISCONNECT_MS=60000, IDLE_MS=90000, PRESENT_MS=75000;
 const human=s=>!!s?.uid&&['host','guest'].includes(s.kind);
+const controlling=s=>human(s)&&!s.relay;
+const botControlled=s=>s?.kind==='bot'||(human(s)&&!!s.relay);
 const match=r=>Number.isSafeInteger(r.matchNo)&&r.matchNo>0?r.matchNo:1;
 const seq=r=>r.game?.lastMove?.seq||0;
 const active=r=>!r.closed&&!!r.game&&r.game.win===null;
@@ -41,7 +43,7 @@ function markDeparture(r,p,now){
 }
 function present(r,c,p,now){
  const s=r.seats[p],v=c.seen[p];
- return human(s)&&v?.uid===s.uid&&now-v.at<=PRESENT_MS;
+ return controlling(s)&&v?.uid===s.uid&&now-v.at<=PRESENT_MS;
 }
 function proposal(r,now){
  const c=ensure(r,now);
@@ -54,7 +56,7 @@ function proposal(r,now){
  }else{
   target=r.game.turn;
   const s=r.seats[target],seen=c.seen[target],age=Math.max(0,now-c.turnSince);
-  if(!human(s))return null;
+  if(!controlling(s))return null;
   const last=seen?.uid===s.uid?seen.at:c.turnSince;
   if(age>=IDLE_MS)reason='inactive';
   else if(age>=DISCONNECT_MS&&now-last>=DISCONNECT_MS)reason='disconnected';
@@ -69,7 +71,7 @@ function status(r,now){
  const c=ensure(r,now);
  if(!c)return null;
  const p=r.game.turn,elapsed=Math.max(0,now-c.turnSince);
- return {turn:p,elapsed,warning:human(r.seats[p])&&elapsed>=WARN_MS,proposal:proposal(r,now)};
+ return {turn:p,elapsed,warning:controlling(r.seats[p])&&elapsed>=WARN_MS,proposal:proposal(r,now)};
 }
 function vote(r,p,id,approve,now){
  const c=ensure(r,now);
@@ -87,8 +89,22 @@ function resetSeat(r,target,now){
  if(r.game.turn===target){c.turnSince=now;c.epoch=(c.epoch||0)+1;}
  if(human(r.seats[target]))pulse(r,target,now);
 }
+// A relay retains the authenticated seat and its cards; no other user can reclaim it.
+function setRelay(r,p,reason,now){
+ if(!ensure(r,now)||!human(r.seats[p])||r.seats[p].relay||!['personal','disconnected','inactive'].includes(reason))return false;
+ r.seats[p].relay={reason,at:now};
+ r.statMixed=true;
+ resetSeat(r,p,now);
+ return true;
+}
+function resume(r,p,now){
+ if(!ensure(r,now)||!human(r.seats[p])||!r.seats[p].relay)return false;
+ delete r.seats[p].relay;
+ resetSeat(r,p,now);
+ return true;
+}
 function clear(r,target){
  const c=r.continuity;if(!c)return;
  c.departures[target]=null;c.seen[target]=null;c.vote=null;
 }
-module.exports={start,ensure,pulse,markDeparture,proposal,status,vote,clear,resetSeat,human,WARN_MS,DISCONNECT_MS,IDLE_MS,PRESENT_MS};
+module.exports={start,ensure,pulse,markDeparture,proposal,status,vote,clear,resetSeat,setRelay,resume,human,controlling,botControlled,WARN_MS,DISCONNECT_MS,IDLE_MS,PRESENT_MS};
