@@ -16,3 +16,33 @@ jobs:
           node-version: '22'
       - name: Tests des règles et parité local-serveur
         run: node --test tests/engine.test.js
+  deploy:
+    name: Publication GitHub Pages
+    needs: engine
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Préparer uniquement les fichiers du site
+        run: |
+          mkdir -p _site
+          cp index.html _site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Publier la version validée
+        id: deployment
+        uses: actions/deploy-pages@v4
