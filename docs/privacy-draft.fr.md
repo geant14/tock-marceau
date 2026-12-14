@@ -1,0 +1,96 @@
+# Politique de confidentialité — Tock Marceau
+
+> **Projet de politique, version de travail du 14 décembre 2026.** Ce texte n'est pas encore la politique officielle du jeu. Les éléments à confirmer figurent à la fin. Ne pas publier comme politique définitive avant validation.
+
+## 1. Qui sommes-nous?
+
+Tock Marceau est un jeu de société numérique permettant de jouer en local ou en ligne. Le responsable de la protection des renseignements personnels est le contact pour toute question, demande d'accès, de correction, de retrait du consentement ou de suppression.
+
+Exploitant : [nom à confirmer]
+Responsable : [titre et coordonnées professionnelles à confirmer]
+
+## 2. Quels renseignements utilisons-nous, et pourquoi?
+
+| Mode ou fonction | Renseignements | Utilité |
+| --- | --- | --- |
+| Jeu local | Noms facultatifs, préférences, sauvegarde, progression du tutoriel et résultats | Jouer et retrouver sa progression sur le même appareil |
+| Jeu en ligne comme invité | Identifiant technique Firebase, pseudo, place, présence et activité dans le salon | Identifier le joueur, synchroniser la partie, retrouver sa place et gérer les relais IA |
+| Compte permanent | Identifiant de compte, adresse courriel selon le mode de connexion, informations de connexion fournies par le fournisseur, pseudo et avatar | Se connecter, personnaliser son profil et retrouver ses parties sur plusieurs appareils |
+| Parties et statistiques | Cartes et billes, coups, résultats, temps de jeu, noms affichés, aide au partenaire, données de présence et relais IA | Appliquer les règles, calculer les statistiques et assurer la continuité du jeu |
+| Fonctions sociales | Codes d'amis, liens entre comptes, invitations, présence, réactions prédéfinies, blocages | Jouer ensemble et gérer les interactions |
+| Sécurité et modération | Signalements, motifs, réactions pertinentes, identifiants techniques, décisions de modération, journaux techniques | Prévenir les abus, traiter les signalements, protéger le service et diagnostiquer les erreurs |
+
+Le jeu utilise les renseignements nécessaires à ses fonctions. Évite de choisir un pseudo qui révèle ton nom complet, ton adresse, ton école ou ton numéro de téléphone. Ne transmets jamais ton mot de passe ou ton code de transfert à une personne non autorisée.
+
+La connexion par courriel est gérée par Firebase Authentication. Les connexions Google et Apple passent par les fournisseurs correspondants. Le code du jeu ne conserve pas le mot de passe dans les documents de partie Firestore.
+
+## 3. Jeu local et stockage sur ton appareil
+
+Le jeu local ne nécessite pas de compte. Le navigateur conserve notamment les préférences, la sauvegarde, le tutoriel et certaines statistiques. Lorsqu'un compte permanent est utilisé, des résultats locaux associés au compte peuvent être synchronisés sur le serveur. Le navigateur conserve aussi les informations nécessaires à la reprise de session, à la reprise d'un salon et au suivi des notifications.
+
+Effacer les données du site dans ton navigateur peut effacer tes sauvegardes locales ou te faire perdre l'accès à une session invitée. Cela ne supprime pas automatiquement les renseignements enregistrés sur les serveurs.
+
+## 4. Qui peut voir les renseignements?
+
+Les autres joueurs du même salon voient les pseudos et avatars affichés, les coups publics, les billes, les résultats du salon, les réactions, les indications de présence et les relais IA nécessaires au jeu. Les cartes adverses et la pioche ne sont pas visibles dans leurs données de jeu. Les amis et destinataires d'invitations peuvent voir les informations nécessaires aux fonctions sociales.
+
+L'exploitant et les personnes autorisées peuvent accéder aux données nécessaires au fonctionnement, à l'assistance, à la sécurité et à la modération.
+
+Le site utilise GitHub Pages pour l'hébergement et Google Firebase / Google Cloud pour l'authentification, la base de données, les fonctions serveur et les journaux. Ces prestataires traitent aussi des renseignements techniques nécessaires à la fourniture de leurs services, notamment les données de connexion. Le fournisseur choisi pour la connexion peut traiter les renseignements suivant ses propres conditions.
+
+Les fonctions de jeu sont déployées dans la région de Montréal. Certains services ou traitements de fournisseurs peuvent néanmoins être situés hors Québec. La localisation exacte de la base, les conditions de transfert et l'évaluation des facteurs relatifs à la vie privée doivent être documentées avant le lancement public.
+
+Informations des prestataires :
+- https://firebase.google.com/support/privacy
+- https://policies.google.com/privacy
+- https://www.apple.com/legal/privacy/fr-ca/
+- https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement
+
+## 5. Conservation et suppression
+
+Les salons jamais commencés peuvent être supprimés automatiquement après 48 heures sans activité enregistrée, sous réserve des vérifications de sécurité et des limites de traitement quotidiennes.
+
+Les parties commencées, terminées et fermées ne font pas encore l'objet de ce nettoyage automatique. Les comptes, profils, statistiques, données sociales et signalements sont conservés séparément. Les durées définitives de conservation de ces données doivent être établies avant le lancement public, en fonction de leur nécessité et des obligations applicables.
+
+La déconnexion, l'abandon d'une partie ou l'effacement des données du navigateur ne constituent pas une suppression complète du compte.
+
+## 6. Protection des renseignements et interactions
+
+Le serveur valide les actions de jeu. Des vues de partie distinctes limitent les données accessibles à chaque participant. Les comptes permanents disposent de fonctions de blocage et de signalement; les messages de jeu sont limités à des réactions prédéfinies.
+
+Ces mesures réduisent les risques mais ne garantissent pas une sécurité absolue. Ne partage pas publiquement tes codes privés de salon ou de transfert.
+
+## 7. Jeunes joueurs
+
+Le jeu est conçu pour être accessible aux familles. Avant une ouverture publique, il faut mettre en place un parcours adapté aux jeunes joueurs.
+
+Proposition : réserver les fonctions en ligne aux personnes de 14 ans ou plus, ou aux moins de 14 ans avec un mécanisme approprié de consentement parental préalable; maintenir le jeu local accessible sans création de compte. Cette proposition n'est pas encore une restriction technique appliquée par le jeu.
+
+## 8. Tes droits et tes demandes
+
+Tu peux demander l'accès aux renseignements personnels te concernant, leur correction et, lorsque les conditions légales sont réunies, leur portabilité, le retrait de ton consentement ou leur suppression. Certaines données peuvent devoir être conservées pour des raisons légales ou de sécurité. Une vérification proportionnée de ton identité pourra être nécessaire.
+
+La demande doit pouvoir être adressée au responsable indiqué à la section 1. Une réponse sera donnée selon les délais prévus par la loi applicable. Tu peux également t'adresser à la Commission d'accès à l'information du Québec : https://www.cai.gouv.qc.ca/.
+
+## 9. Modifications
+
+La date de mise à jour de la politique officielle sera indiquée et les changements importants seront communiqués aux joueurs par un moyen approprié.
+
+---
+
+## Validation interne avant publication
+
+- Confirmer l'identité de l'exploitant et le titre et l'adresse de contact du responsable.
+- Documenter les fournisseurs, les emplacements réels des données, les traitements hors Québec et l'évaluation des facteurs relatifs à la vie privée.
+- Vérifier les paramètres réels de Firebase et GitHub, la présence éventuelle d'outils de mesure et l'absence de publicité ou de suivi non nécessaire avant toute affirmation en ce sens.
+- Établir les durées de conservation et les règles de destruction pour chaque catégorie de données, y compris les journaux et les signalements.
+- Mettre en place un processus d'accès, de rectification, de portabilité et de suppression complète de compte; inclure les données des invités et les références dans les salons, statistiques, relations et signalements, avec les exceptions justifiées.
+- Définir la règle d'âge et le mécanisme de consentement parental, y compris l'accès invité, avant toute collecte en ligne auprès des mineurs concernés.
+- Documenter le traitement des incidents et la procédure de plainte.
+- Rendre la politique définitive accessible avant la connexion et depuis l'accueil du jeu; tester également sur téléphone.
+- Faire une validation juridique adaptée à la nature de l'exploitant et au territoire d'ouverture.
+
+Références de travail :
+- Commission d'accès à l'information, collecte : https://www.cai.gouv.qc.ca/protection-renseignements-personnels/information-entreprises-privees/collecte-renseignements-personnels_entreprises
+- Consentement : https://www.cai.gouv.qc.ca/protection-renseignements-personnels/information-entreprises-privees/consentement-personnes-entreprises
+- Principaux changements Loi 25 : https://www.cai.gouv.qc.ca/protection-renseignements-personnels/sujets-et-domaines-dinteret/principaux-changements-loi-25
