@@ -15,7 +15,9 @@ jobs:
         with:
           node-version: '22'
       - name: Tests des règles et parité local-serveur
-        run: node --test tests/engine.test.js
+        run: |
+          node --check functions/index.js
+          node --test tests/*.test.js
   deploy:
     name: Publication GitHub Pages
     needs: engine
