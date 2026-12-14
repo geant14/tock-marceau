@@ -1,6 +1,10 @@
 name: Test multijoueur réel
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/live-multiplayer.yml'
 permissions:
   contents: read
 concurrency:
@@ -8,6 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   live:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Bootstrap first live multiplayer smoke run')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
