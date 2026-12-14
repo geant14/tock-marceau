@@ -26,11 +26,16 @@ test('Sortie: départ protégé interdit',()=>lacks(board(T(0,0)),'A',a=>a.type=
 test('Sortie: capture à l’arrivée',()=>has(board(T(4,0)),'A',a=>moved(a,0,'track',0)&&moved(a,4,'reserve',-1)));
 test('Déplacement: distance, franchissement et capture alliée à l’arrivée',()=>has(board(T(0,10),T(4,11),T(8,13)),'3',a=>moved(a,0,'track',13)&&moved(a,4,'track',11)&&moved(a,8,'reserve',-1)));
 test('Départ protégé: franchissement et capture interdits',()=>{for(const r of ['2','3'])lacks(board(T(0,16),T(4,18)),r,a=>a.src.includes(0));});
-test('Refuge: franchissable mais arrivée interdite',()=>{const b=board(T(0,7),T(4,8));lacks(b,'A',a=>moved(a,0,'track',8));has(b,'2',a=>moved(a,0,'track',9)&&moved(a,4,'track',8));});
+test('Case 8 — refuge: franchissable mais arrivée interdite',()=>{const b=board(T(0,7),T(4,8));lacks(b,'A',a=>moved(a,0,'track',8));has(b,'2',a=>moved(a,0,'track',9)&&moved(a,4,'track',8));});
 test('4: capture multiple sur le trajet',()=>has(board(T(0,14),T(4,13),T(8,12),T(12,10)),'4',a=>moved(a,0,'track',10)&&[4,8,12].every(i=>moved(a,i,'reserve',-1))));
 test('4: protection du refuge et capture finale',()=>has(board(T(0,10),T(4,9),T(5,8),T(8,7),T(12,6)),'4',a=>moved(a,0,'track',6)&&moved(a,4,'reserve',-1)&&moved(a,5,'track',8)&&moved(a,8,'track',7)&&moved(a,12,'reserve',-1)));
 test('4: refuge à l’arrivée et départ protégé infranchissables',()=>{lacks(board(T(0,12),T(4,8)),'4',a=>a.src.includes(0));lacks(board(T(0,20),T(4,18)),'4',a=>a.src.includes(0));});
 test('4: pas de recul au ciel; raccourci par départ libre',()=>{lacks(board(H(0,2)),'4',a=>a.src.includes(0));has(board(T(0,1)),'4',a=>moved(a,0,'track',69));});
+test('Carte 8: avance de huit cases, sans pouvoir de protection spécial',()=>{const b=board(T(0,3));has(b,'8',a=>a.type==='move'&&moved(a,0,'track',11));assert.ok(acts(b,'8').every(a=>a.type==='move'&&a.skip===false));});
+test('Joker: sortie de réserve sur son propre départ',()=>has(board(),'JOKER',a=>a.type==='sortie'&&moved(a,0,'track',0)));
+test('Joker: déplacement ordinaire de 15 cases sans capture intermédiaire',()=>has(board(T(0,3),T(4,9)),'JOKER',a=>a.type==='move'&&moved(a,0,'track',18)&&moved(a,4,'track',9)));
+test('Joker: entrée au milieu depuis la case 8 libre de tout blocage central',()=>{has(board(T(0,8)),'JOKER',a=>a.type==='milieu'&&moved(a,0,'center',0));lacks(board(T(0,8),C(4)),'JOKER',a=>a.type==='milieu');});
+test('Joker: sortie du milieu vers une case 8 libre',()=>{const b=board(C(0),T(4,26));for(const pos of [8,44,62])has(b,'JOKER',a=>a.type==='milieu'&&moved(a,0,'track',pos));lacks(b,'JOKER',a=>moved(a,0,'track',26));});
 test('Joker: première bille rencontrée',()=>has(board(T(0,3),T(4,9),T(12,15)),'JOKER',a=>a.type==='joker'&&moved(a,0,'track',9)&&moved(a,4,'reserve',-1)&&moved(a,12,'track',15)));
 test('Joker: première bille protégée interdit la capture spéciale',()=>lacks(board(T(0,3),T(4,8),T(12,15)),'JOKER',a=>a.type==='joker'));
 test('Joker: capture à exactement 15 cases, même si les actions équivalentes sont fusionnées',()=>has(board(T(0,3),T(8,18)),'JOKER',a=>moved(a,0,'track',18)&&moved(a,8,'reserve',-1)));
