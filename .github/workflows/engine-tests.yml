@@ -18,10 +18,26 @@ jobs:
         run: |
           node --check functions/index.js
           node --test tests/*.test.js
-  deploy:
-    name: Publication GitHub Pages
+  package:
+    name: Préparer le site validé
     needs: engine
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Préparer uniquement les fichiers du site
+        run: |
+          mkdir -p _site
+          cp index.html _site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    name: Publication GitHub Pages
+    needs: package
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -35,16 +51,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Préparer uniquement les fichiers du site
-        run: |
-          mkdir -p _site
-          cp index.html _site/index.html
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
       - name: Publier la version validée
         id: deployment
         uses: actions/deploy-pages@v4
