@@ -6,8 +6,11 @@
 
 Tock Marceau est un jeu de société numérique permettant de jouer en local ou en ligne. Le responsable de la protection des renseignements personnels est le contact pour toute question, demande d'accès, de correction, de retrait du consentement ou de suppression.
 
-Exploitant : [nom à confirmer]
-Responsable : [titre et coordonnées professionnelles à confirmer]
+Exploitant provisoire : Jean-David Marceau (projet personnel, sous réserve d'une éventuelle participation de Humble Bros).
+
+Responsable provisoire de la protection des renseignements personnels : Jean-David Marceau, exploitant du jeu.
+
+Courriel de contact : jeandavidmarceau@gmail.com
 
 ## 2. Quels renseignements utilisons-nous, et pourquoi?
 
@@ -80,7 +83,7 @@ La date de mise à jour de la politique officielle sera indiquée et les changem
 
 ## Validation interne avant publication
 
-- Confirmer l'identité de l'exploitant et le titre et l'adresse de contact du responsable.
+- Coordonnées provisoires du responsable confirmées le 14 décembre 2026; confirmer l'exploitant définitif avant publication.
 - Documenter les fournisseurs, les emplacements réels des données, les traitements hors Québec et l'évaluation des facteurs relatifs à la vie privée.
 - Vérifier les paramètres réels de Firebase et GitHub, la présence éventuelle d'outils de mesure et l'absence de publicité ou de suivi non nécessaire avant toute affirmation en ce sens.
 - Établir les durées de conservation et les règles de destruction pour chaque catégorie de données, y compris les journaux et les signalements.
