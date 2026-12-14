@@ -1,0 +1,25 @@
+name: Test multijoueur réel
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tock-live-smoke
+  cancel-in-progress: false
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Vérifier la syntaxe
+        run: node --check tests/live-multiplayer.mjs
+      - name: Installer Playwright
+        run: |
+          npm install --no-save --no-package-lock playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Jouer dans un salon privé avec quatre invités
+        run: node tests/live-multiplayer.mjs
