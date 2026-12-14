@@ -6,7 +6,7 @@ const match=r=>Number.isSafeInteger(r.matchNo)&&r.matchNo>0?r.matchNo:1;
 const seq=r=>r.game?.lastMove?.seq||0;
 const active=r=>!r.closed&&!!r.game&&r.game.win===null;
 function start(r,now){
- r.continuity={match:match(r),turn:r.game.turn,seq:seq(r),turnSince:now,
+ r.continuity={match:match(r),turn:r.game.turn,seq:seq(r),turnSince:now,epoch:0,
   seen:r.seats.map(s=>human(s)?{uid:s.uid,at:now}:null),departures:[null,null,null,null],vote:null};
  return r.continuity;
 }
@@ -15,7 +15,7 @@ function ensure(r,now){
  let c=r.continuity;
  if(!c||c.match!==match(r))return start(r,now);
  if(c.seq!==seq(r)||c.turn!==r.game.turn){
-  c.turn=r.game.turn;c.seq=seq(r);c.turnSince=now;
+  c.turn=r.game.turn;c.seq=seq(r);c.turnSince=now;c.epoch=0;
   if(c.vote?.id.startsWith('turn:'))c.vote=null;
  }
  return c;
@@ -23,6 +23,11 @@ function ensure(r,now){
 function pulse(r,p,now){
  const c=ensure(r,now),s=r.seats[p];
  if(!c||!human(s))return false;
+ const old=c.seen[p];
+ if(p===r.game.turn&&old?.uid===s.uid&&now-old.at>=DISCONNECT_MS&&now-c.turnSince<IDLE_MS){
+  c.epoch=(c.epoch||0)+1;
+  if(c.vote?.id.startsWith('turn:'))c.vote=null;
+ }
  c.seen[p]={uid:s.uid,at:now};
  return true;
 }
@@ -54,7 +59,7 @@ function proposal(r,now){
   if(age>=IDLE_MS)reason='inactive';
   else if(age>=DISCONNECT_MS&&now-last>=DISCONNECT_MS)reason='disconnected';
   else return null;
-  id='turn:'+match(r)+':'+seq(r)+':'+target;
+  id='turn:'+match(r)+':'+seq(r)+':'+target+':'+(c.epoch||0);
  }
  const eligible=r.seats.map((s,p)=>p!==target&&present(r,c,p,now)?p:-1).filter(p=>p>=0);
  const yes=eligible.filter(p=>c.vote?.id===id&&c.vote.yes[p]===r.seats[p].uid);
@@ -76,8 +81,14 @@ function vote(r,p,id,approve,now){
  const result=proposal(r,now);
  return {ok:true,accepted:approve&&result.required!==null&&result.yes.length>=result.required,proposal:result};
 }
+function resetSeat(r,target,now){
+ const c=ensure(r,now);if(!c)return;
+ c.seen[target]=null;c.departures[target]=null;c.vote=null;
+ if(r.game.turn===target){c.turnSince=now;c.epoch=(c.epoch||0)+1;}
+ if(human(r.seats[target]))pulse(r,target,now);
+}
 function clear(r,target){
  const c=r.continuity;if(!c)return;
  c.departures[target]=null;c.seen[target]=null;c.vote=null;
 }
-module.exports={start,ensure,pulse,markDeparture,proposal,status,vote,clear,human,WARN_MS,DISCONNECT_MS,IDLE_MS,PRESENT_MS};
+module.exports={start,ensure,pulse,markDeparture,proposal,status,vote,clear,resetSeat,human,WARN_MS,DISCONNECT_MS,IDLE_MS,PRESENT_MS};
