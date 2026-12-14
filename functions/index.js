@@ -307,3 +307,8 @@ else if(d.op==='rematch'){if(d.ready===true&&rematchAvailable(r))await checkRoom
 else if(d.op==='play'||d.op==='bot'){const g=r.game;if(!g||g.win!==null)fail('failed-precondition','Partie inactive');if(d.op==='play'){if(g.turn!==p||!continuity.controlling(r.seats[p]))fail('permission-denied','Pas ton tour ou relais IA actif');continuity.pulse(r,p,Date.now());try{apply(g,d.ci,d.ai)}catch(e){fail('invalid-argument',e.message);}}else{const seat=r.seats[g.turn];if(!continuity.botControlled(seat))fail('failed-precondition','Tour humain');continuity.pulse(r,p,Date.now());if((seat.relay||seat.replacement)&&!g.skip){const best=chooseBotMove(g.b,g.turn,g.hands[g.turn],'normal');if(!best)fail('failed-precondition','Aucun coup IA');apply(g,best.ci,best.ai);}else bot(g);}saveFinishedStats(tx,r);}
 else fail('invalid-argument','Action inconnue');}
 r.rev++;publish(tx,ref,r);return view(r,uid);});});
+
+// Separate scheduled function; no client-callable deletion endpoint.
+const {onSchedule}=require('firebase-functions/v2/scheduler');
+const {SCHEDULE,dailyRoomReport}=require('./room-maintenance');
+exports.roomMaintenance=onSchedule(SCHEDULE,async()=>{await dailyRoomReport(db,FieldPath.documentId());});
