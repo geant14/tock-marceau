@@ -87,3 +87,69 @@ test('Parité local/serveur: mêmes coups et index sur 100 plateaux',()=>{
  const random=rng(3402);
  for(let k=0;k<100;k++){const b=randomBoard(random);for(let p=0;p<4;p++)for(const r of ranks)assert.equal(normalize(local(b,p,r)),normalize(acts(b,r,p)),'Plateau '+k+' joueur '+p+' carte '+r);}
 });
+
+function seededEngine(seed){
+ const random=rng(seed), math=Object.create(Math);math.random=random;
+ const source=fs.readFileSync(path.join(__dirname,'../functions/engine.js'),'utf8');
+ const mod={exports:{}};
+ // Only the test copy replaces crypto randomness; production is unchanged.
+ vm.runInNewContext(source,{module:mod,Math:math,require:n=>{
+  if(n==='node:crypto')return {randomInt:max=>Math.floor(random()*max)};
+  throw new Error('Unexpected dependency '+n);
+ }});
+ return mod.exports;
+}
+function cardInvariant(g){
+ const cards=[...g.deck,...g.hands.flat(),...g.discards.flat()];
+ assert.equal(cards.length,56);
+ const counts=new Map();
+ for(const c of cards){const key=c.r+c.s;counts.set(key,(counts.get(key)||0)+1);}
+ assert.equal(counts.get('JOKER★'),4);
+ for(const r of ranks.slice(0,-1))for(const suit of ['♠','♥','♣','♦'])assert.equal(counts.get(r+suit),1);
+ assert.equal(counts.size,53);
+ assert.equal(g.deck.length,[36,16,0][g.deal]);
+ assert.ok(g.hands.every(h=>h.length<=[5,5,4][g.deal]));
+ assert.equal(g.dealer,(g.round-1)%4);
+ if(g.win===null)assert.ok(g.hands[g.turn].length>0);
+}
+function statisticsInvariant(g,turns){
+ const ps=g.stats.players;
+ const sum=k=>ps.reduce((n,p)=>n+p[k],0);
+ assert.equal(g.stats.totalTurns,turns);
+ assert.equal(sum('turns'),turns);
+ assert.equal(sum('moves')+sum('discards')+sum('skipped'),turns);
+ assert.equal(sum('captures'),sum('lost'));
+ assert.equal(sum('captures'),sum('enemyCaptures')+sum('allyCaptures')+sum('selfCaptures'));
+ assert.equal(sum('partnerExits'),sum('helpReceived'));
+ assert.equal(sum('home'),g.b.filter(q=>q.zone==='home').length);
+ for(let i=0;i<4;i++){
+  const p=ps[i];
+  assert.equal(p.captures,p.byVictim.reduce((a,b)=>a+b,0));
+  assert.equal(p.lost,p.lostTo.reduce((a,b)=>a+b,0));
+  assert.ok(p.turnMs>=0);
+  assert.ok(p.maxCapture<=p.captures);
+  for(let j=0;j<4;j++)assert.equal(p.byVictim[j],ps[j].lostTo[i]);
+ }
+}
+for(const [level,offset] of [['easy',0],['normal',100],['hard',200]]){
+ test('Parties complètes IA '+level+': 12 graines reproductibles',()=>{
+  const turnsByGame=[];
+  for(let i=0;i<12;i++){
+   const seed=34000+offset+i,sim=seededEngine(seed),g=sim.init(seats,level);
+   let turns=0;
+   invariant(g.b);cardInvariant(g);
+   while(g.win===null&&turns<4000){
+    const wasSkip=g.skip,previous=g.turn;
+    sim.bot(g);turns++;
+    invariant(g.b);cardInvariant(g);statisticsInvariant(g,turns);
+    assert.equal(g.lastMove.seq,turns);
+    assert.equal(g.lastMove.player,previous);
+    if(wasSkip)assert.equal(g.skip,false);
+   }
+   assert.ok(g.win===0||g.win===1,'Partie non terminée: '+level+' seed '+seed+' après '+turns+' tours');
+   assert.equal(g.b.filter(q=>q.owner%2===g.win&&q.zone==='home').length,8);
+   turnsByGame.push(turns);
+  }
+  console.log(level+': '+JSON.stringify(turnsByGame)+' tours; total '+turnsByGame.reduce((a,b)=>a+b,0));
+ });
+}
