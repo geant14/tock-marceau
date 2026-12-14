@@ -808,7 +808,17 @@ async function copyInvite(seat=null){if(!onlineView||!seatAvailable(seat))return
 function resumeOnline(){onlineScreen='';hideOverlay();render();scheduleOnlineBot();}
 async function sendOnline(op,extra={}){
  if(!onlineView||onlineBusy)return;const gen=onlineGeneration,v=onlineView;clearTimeout(onlineBotTimer);setOnlineError('');lockOnline(true);onlineMessage='Synchronisation…';setOnlineBar();let ok=false;
- try{const client=await getOnlineClient();let next;let rev=v.rev;for(let attempt=0;;attempt++){try{next=await client.request({op,code:v.code,rev,...extra});break;}catch(e){if(!['close','leave','continuityLeave'].includes(op)||e?.code!=='functions/aborted'||attempt>=3)throw e;const latest=await client.request({op:'get',code:v.code});if(gen!==onlineGeneration)return;if(latest.closed){next=latest;break;}rev=latest.rev;}}if(gen!==onlineGeneration)return;onlineBusy=false;if(next.left){detachOnline(true,'Tu as quitté la partie.');return;}acceptOnlineView(next);ok=true;}
+ try{const client=await getOnlineClient();let next;let rev=v.rev;for(let attempt=0;;attempt++){try{next=await client.request({op,code:v.code,rev,...extra});break;}catch(e){const relayChange=op==='relayPause'||op==='relayResume';
+ if(!['close','leave','continuityLeave','relayPause','relayResume'].includes(op)||e?.code!=='functions/aborted'||attempt>=3)throw e;
+ const latest=await client.request({op:'get',code:v.code});
+ if(gen!==onlineGeneration)return;
+ if(latest.closed){next=latest;break;}
+ if(relayChange){
+  if((latest.matchNo||1)!==(v.matchNo||1)||latest.seat!==v.seat||latest.seats[latest.seat]?.ref!==v.seats[v.seat]?.ref||!latest.game||latest.game.win!==null){next=latest;break;}
+  // Reconcile a concurrent bot move without replaying a card or a vote.
+  if(!!latest.seats[latest.seat].relay===(op==='relayPause')){next=latest;break;}
+ }
+ rev=latest.rev;}}if(gen!==onlineGeneration)return;onlineBusy=false;if(next.left){detachOnline(true,'Tu as quitté la partie.');return;}acceptOnlineView(next);ok=true;}
  catch(e){if(gen===onlineGeneration){setOnlineError(onlineErr(e));onlineMessage='À actualiser';if(e?.code==='functions/aborted'&&!['close','leave','continuityLeave'].includes(op)){try{const client=await getOnlineClient();const next=await client.request({op:'get',code:v.code});if(gen===onlineGeneration){onlineBusy=false;acceptOnlineView(next);ok=true;}}catch(_){}}}}
  finally{if(gen===onlineGeneration){lockOnline(false);if(onlineView?.game&&!botAnimation&&!dealAnimation){render();}if(onlineScreen==='waiting'||onlineScreen==='lobby')showOnlineLobby();setOnlineBar();if(ok||onlineView?.game)scheduleOnlineBot();}}
 }
