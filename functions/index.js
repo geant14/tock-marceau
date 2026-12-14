@@ -1,6 +1,7 @@
 const {onCall,HttpsError}=require('firebase-functions/v2/https');
 const {initializeApp}=require('firebase-admin/app');
-const {getFirestore}=require('firebase-admin/firestore');
+const {getFirestore,FieldPath}=require('firebase-admin/firestore');
+const {getAuth}=require('firebase-admin/auth');
 const {randomInt,randomBytes,createHash}=require('node:crypto');
 const digest=x=>createHash('sha256').update(x).digest('hex');
 const {init,apply,bot,names}=require('./engine');
@@ -54,6 +55,29 @@ async function roomSafety(tx,r,p,uid,d){
  if(entries.length>=100)fail('resource-exhausted','Liste de blocages pleine.');
  const own=socialData(os.data()),other=socialData(ts.data());own.edges=own.edges.filter(e=>e.uid!==targetUid||e.state==='blocked');other.edges=other.edges.filter(e=>e.uid!==uid||e.state==='blocked');own.invites=own.invites.filter(i=>i.from!==targetUid);other.invites=other.invites.filter(i=>i.from!==uid);
  tx.set(ref,{entries:[...entries,{uid:targetUid,name:target.name,at:now}]});tx.set(ownRef,own);tx.set(otherRef,other);return {ok:true,duplicate:false};
+}
+const moderationStates=new Set(['pending','reviewed','dismissed']);
+async function moderationAction(req,permanent,d){
+ if(!permanent||req.auth?.token?.tockModerator!==true)fail('permission-denied','Accès réservé à la modération.');
+ const user=await getAuth().getUser(req.auth.uid);
+ if(user.disabled||user.customClaims?.tockModerator!==true)fail('permission-denied','Accès réservé à la modération.');
+ const reports=db.collection('moderationReports');
+ const validId=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+ if(d.op==='moderationList'){
+  if(!moderationStates.has(d.status)||(d.after!=null&&!validId(d.after)))fail('invalid-argument','Filtre invalide.');
+  let q=reports.where('status','==',d.status).orderBy(FieldPath.documentId());
+  if(d.after!=null)q=q.startAfter(d.after);
+  const snap=await q.limit(26).get(),docs=snap.docs.slice(0,25);
+  return {reports:docs.map(doc=>{const v=doc.data();return {id:doc.id,status:v.status,createdAt:v.createdAt?.toMillis?.()||0,room:v.room,matchNo:v.matchNo,targetName:v.targetName,reason:v.reason,phase:v.phase,recentReactions:Array.isArray(v.recentReactions)?v.recentReactions.slice(-8).map(r=>({reaction:r.reaction,at:r.at})):[],reviewedAt:v.reviewedAt?.toMillis?.()||null,note:typeof v.reviewNote==='string'?v.reviewNote:''};}),next:snap.docs.length>25?docs[docs.length-1].id:null};
+ }
+ if(!validId(d.id)||!['reviewed','dismissed'].includes(d.status)||typeof d.note!=='string'||d.note.length>500||!d.note.trim())fail('invalid-argument','Décision ou note invalide.');
+ await db.runTransaction(async tx=>{
+  const ref=reports.doc(d.id),snap=await tx.get(ref);
+  if(!snap.exists)fail('not-found','Signalement introuvable.');
+  if(snap.data().status!=='pending')fail('failed-precondition','Ce signalement a déjà été traité.');
+  tx.update(ref,{status:d.status,reviewedAt:new Date(),reviewerUid:req.auth.uid,reviewNote:d.note.trim()});
+ });
+ return {ok:true};
 }
 function view(r,uid){const seat=r.seats.findIndex(s=>s.uid===uid),g=r.game;if(seat<0)fail('permission-denied','Invitation nécessaire');const publicGame=g?{...g}:null;if(publicGame)delete publicGame.stats;
 return {matchNo:matchNumber(r),rematch:rematchAvailable(r)?{votes:rematchVotes(r)}:null,summary:g?.win!=null&&g.stats?.version===1?{metrics:g.stats.players[seat],totalTurns:g.stats.totalTurns}:null,chat:r.chat||[],chatSeq:r.chatSeq||0,pings:r.pings||[],difficulty:r.difficulty||'normal',code:r.code,rev:r.rev,host:r.host===uid,seat,closed:r.closed||null,seats:r.seats.map(s=>({kind:s.kind,name:s.name,avatar:avatars.includes(s.avatar)?s.avatar:null,me:s.uid===uid,ref:seatRef(r,s)})),game:g&&!r.closed?{...publicGame,seat,deck:[],humans:[seat],revealed:true,hands:g.hands.map((h,p)=>p===seat?h:h.map(()=>({r:'?',s:''})))}:null};}
@@ -139,8 +163,8 @@ async function socialAction(uid,d){
  });
 }
 // Preliminary abuse protection. Per-instance limits are not a global quota.
-const allowedOps=new Set(['roomReport','roomBlock','safetyList','safetyUnblock','socialList','presence','friendRequest','friendAccept','friendRemove','friendBlock','friendUnblock','friendInvite','inviteDismiss','profileGet','profileSave','statsGet','statsSync','notifications','list','create','get','join','transfer','claim','chat','ping','close','leave','start','rematch','play','bot']);
-const limitedOps={roomReport:['report',6],roomBlock:['safetyWrite',10],safetyUnblock:['safetyWrite',10],safetyList:['safetyRead',10],get:['get',40],play:['play',40],bot:['bot',60],chat:['chat',20],ping:['ping',25],rematch:['rematch',12],statsGet:['statsRead',8],statsSync:['statsSync',20],create:['create',6],transfer:['transfer',6],claim:['claim',12],join:['join',20],notifications:['poll',30],list:['poll',30],socialList:['poll',30],presence:['poll',30],friendRequest:['socialWrite',20],friendAccept:['socialWrite',20],friendRemove:['socialWrite',20],friendBlock:['socialWrite',20],friendUnblock:['socialWrite',20],friendInvite:['socialWrite',20],inviteDismiss:['socialWrite',20],profileSave:['socialWrite',20]};
+const allowedOps=new Set(['moderationList','moderationReview','roomReport','roomBlock','safetyList','safetyUnblock','socialList','presence','friendRequest','friendAccept','friendRemove','friendBlock','friendUnblock','friendInvite','inviteDismiss','profileGet','profileSave','statsGet','statsSync','notifications','list','create','get','join','transfer','claim','chat','ping','close','leave','start','rematch','play','bot']);
+const limitedOps={moderationList:['moderationRead',15],moderationReview:['moderationWrite',10],roomReport:['report',6],roomBlock:['safetyWrite',10],safetyUnblock:['safetyWrite',10],safetyList:['safetyRead',10],get:['get',40],play:['play',40],bot:['bot',60],chat:['chat',20],ping:['ping',25],rematch:['rematch',12],statsGet:['statsRead',8],statsSync:['statsSync',20],create:['create',6],transfer:['transfer',6],claim:['claim',12],join:['join',20],notifications:['poll',30],list:['poll',30],socialList:['poll',30],presence:['poll',30],friendRequest:['socialWrite',20],friendAccept:['socialWrite',20],friendRemove:['socialWrite',20],friendBlock:['socialWrite',20],friendUnblock:['socialWrite',20],friendInvite:['socialWrite',20],inviteDismiss:['socialWrite',20],profileSave:['socialWrite',20]};
 const rateWindows=new Map();
 function consumeRate(uid,bucket,limit,now=Date.now()){
  const key=uid+':'+bucket;let entry=rateWindows.get(key);
@@ -159,6 +183,7 @@ function validateRequest(uid,d){
 exports.room=onCall({region:'northamerica-northeast1',minInstances:0,maxInstances:2},async req=>{
 const uid=req.auth?.uid;if(!uid)fail('unauthenticated','Connexion nécessaire');const d=req.data;validateRequest(uid,d);
 const permanent=!!req.auth.token?.firebase?.sign_in_provider&&req.auth.token.firebase.sign_in_provider!=='anonymous';
+if(['moderationList','moderationReview'].includes(d.op))return moderationAction(req,permanent,d);
 if(['socialList','presence','friendRequest','friendAccept','friendRemove','friendBlock','friendUnblock','friendInvite','inviteDismiss'].includes(d.op)){if(!permanent)fail('permission-denied','Connecte-toi avec un compte permanent.');return socialAction(uid,d);}
 if(['roomReport','roomBlock','safetyList','safetyUnblock'].includes(d.op)&&!permanent)fail('permission-denied','Connecte-toi avec un compte permanent pour utiliser cette fonction.');
 if(d.op==='safetyList')return safetyList(uid);
