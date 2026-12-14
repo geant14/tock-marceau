@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   live:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Run live smoke test on supported Ubuntu 24.04')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Run live privacy and multiplayer security checks')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
