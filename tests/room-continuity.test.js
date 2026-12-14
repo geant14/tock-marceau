@@ -1,0 +1,104 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path');
+const engine=require('../functions/engine');
+const continuity=require('../functions/continuity');
+const code='ABCDEFGH',roomKey='rooms/'+code;
+function fixture(n=4){
+ let now=1000000;
+ const seats=Array.from({length:4},(_,p)=>p<n?{uid:'u'+p,kind:p?'guest':'host',name:'Joueur '+p,permanent:true}:{uid:null,kind:'bot',name:'IA '+p});
+ const r={code,host:'u0',rev:0,matchNo:1,difficulty:'normal',seats,game:engine.init(seats),statMixed:n<4,statSeats:seats.map(s=>s.uid?{uid:s.uid}:null)};
+ continuity.start(r,now);
+ const docs=new Map([[roomKey,{json:JSON.stringify(r)}]]);
+ const copy=x=>JSON.parse(JSON.stringify(x));
+ const ref=key=>({key,collection:n=>({doc:id=>ref(key+'/'+n+'/'+id)})});
+ const db={collection:n=>({doc:id=>ref(n+'/'+id)}),runTransaction:async fn=>{
+  const changes=[];
+  const tx={get:async r=>({exists:docs.has(r.key),data:()=>docs.has(r.key)?copy(docs.get(r.key)):undefined}),
+   set:(r,v,opts)=>changes.push(()=>docs.set(r.key,opts?.merge?{...docs.get(r.key),...v}:v)),
+   update:(r,v)=>changes.push(()=>docs.set(r.key,{...docs.get(r.key),...v})),
+   delete:r=>changes.push(()=>docs.delete(r.key))};
+  const result=await fn(tx);for(const commit of changes)commit();return result;
+ }};
+ class HttpsError extends Error{constructor(code,msg){super(msg);this.code=code;}}
+ class Clock extends Date{static now(){return now;}}
+ const mod={exports:{}};
+ const source=fs.readFileSync(path.join(__dirname,'../functions/index.js'),'utf8');
+ new Function('require','exports','Date','Buffer',source)(n=>{
+  if(n==='firebase-functions/v2/https')return {onCall:(_,handler)=>handler,HttpsError};
+  if(n==='firebase-admin/app')return {initializeApp:()=>{}};
+  if(n==='firebase-admin/firestore')return {getFirestore:()=>db};
+  if(n==='firebase-admin/auth')return {getAuth:()=>({})};
+  if(n==='./engine')return engine;
+  if(n==='./continuity')return continuity;
+  if(n==='node:crypto')return require(n);
+  throw Error('Unexpected module '+n);
+ },mod.exports,Clock,Buffer);
+ const state=()=>JSON.parse(docs.get(roomKey).json);
+ const call=(uid,op,extra={})=>mod.exports.room({auth:uid?{uid,token:{firebase:{sign_in_provider:'password'}}}:null,data:{op,code,rev:state().rev,matchNo:state().matchNo,...extra}});
+ const change=fn=>{const x=state();fn(x);docs.set(roomKey,{...docs.get(roomKey),json:JSON.stringify(x)});};
+ return {call,state,docs,change,advance:ms=>{now+=ms;}};
+}
+const reject=async(fn,code)=>assert.rejects(fn,e=>e.code===code);
+test('Room: pause personnelle conserve identité, cartes et billes; vues privées',async()=>{
+ const f=fixture(),before=f.state();
+ const v=await f.call('u1','relayPause');
+ assert.equal(v.seats[1].relay,'personal');assert.equal(v.seats[1].kind,'bot');assert.deepEqual(v.game.humans,[]);
+ assert.deepEqual(f.state().game.b,before.game.b);assert.deepEqual(f.state().game.hands,before.game.hands);
+ assert.equal(f.state().seats[1].uid,'u1');assert.equal(f.state().statMixed,true);
+ const other=JSON.parse(f.docs.get(roomKey+'/views/u0').json);
+ assert.ok(other.game.hands[1].every(c=>c.r==='?'));assert.equal(other.seats[1].uid,undefined);
+ assert.equal(JSON.stringify(other.continuity).includes('u1'),false);
+});
+test('Room: seul le propriétaire reprend son siège; jeu humain bloqué pendant le relais',async()=>{
+ const f=fixture();await f.call('u1','relayPause');
+ await reject(()=>f.call('u1','play',{ci:0,ai:0}),'permission-denied');
+ await reject(()=>f.call('u0','relayResume',{targetSeat:1}),'failed-precondition');
+ const v=await f.call('u1','relayResume');assert.deepEqual(v.game.humans,[1]);assert.equal(v.seats[1].relay,null);
+ await reject(()=>f.call('u0','bot'),'failed-precondition');
+});
+test('Room: IA peut jouer un tour; reprise périmée ne joue pas deux fois',async()=>{
+ const f=fixture();await f.call('u1','relayPause');const old=f.state().rev;
+ await f.call('u0','bot');assert.equal(f.state().game.lastMove.seq,1);
+ await reject(()=>f.call('u1','relayResume',{rev:old}),'aborted');
+ await f.call('u1','relayResume');assert.equal(f.state().game.lastMove.seq,1);assert.equal(f.state().seats[1].uid,'u1');
+});
+test('Room: présence ne change ni révision, ni vues, ni plateau',async()=>{
+ const f=fixture();const b=f.state();f.advance(20000);const pulse=await f.call('u0','roomPulse');
+ assert.equal(pulse.rev,b.rev);assert.equal(f.state().rev,b.rev);assert.deepEqual(f.state().game,b.game);assert.equal(f.docs.has(roomKey+'/views/u0'),false);
+ assert.equal(f.state().continuity.seen[0].at,1020000);
+});
+test('Room: vote après délai seulement et majorité requise; retour autorisé',async()=>{
+ const f=fixture();await reject(()=>f.call('u0','relayVote',{proposalId:'fake',approve:true}),'failed-precondition');
+ f.advance(61000);for(const u of ['u0','u2','u3'])await f.call(u,'roomPulse');
+ const v=await f.call('u0','roomPulse'),p=v.continuity.proposal;
+ assert.equal(p.target,1);assert.equal(p.required,2);assert.equal(p.reason,'disconnected');
+ await f.call('u0','relayVote',{proposalId:p.id,approve:true});assert.equal(f.state().seats[1].relay,undefined);
+ await f.call('u2','relayVote',{proposalId:p.id,approve:true});assert.equal(f.state().seats[1].relay.reason,'disconnected');
+ assert.equal(f.state().seats[1].uid,'u1');await f.call('u1','relayResume');
+ assert.equal(f.state().seats[1].relay,undefined);
+});
+test('Room: abandon hôte transfère son rôle; pas de bot avant vote',async()=>{
+ const f=fixture();const before=f.state().game.b;const out=await f.call('u0','continuityLeave');
+ assert.equal(out.left,true);assert.equal(f.state().host,'u1');assert.equal(f.state().seats[0].kind,'vacant');
+ assert.equal(f.docs.get('playerStats/u0/games/online-'+code).outcome,'abandoned');
+ await reject(()=>f.call('u0','get'),'permission-denied');
+ const p=(await f.call('u1','roomPulse')).continuity.proposal;assert.equal(p.target,0);
+ await f.call('u1','relayVote',{proposalId:p.id,approve:true});assert.equal(f.state().seats[0].kind,'vacant');
+ await f.call('u2','relayVote',{proposalId:p.id,approve:true});assert.equal(f.state().seats[0].kind,'bot');
+ assert.equal(f.state().seats[0].replacement,true);assert.deepEqual(f.state().game.b,before);
+});
+test('Room: compte externe, requête non authentifiée, version périmée et ancien abandon rejetés',async()=>{
+ const f=fixture();const b=f.state();
+ await reject(()=>f.call(null,'relayPause'),'unauthenticated');
+ for(const op of ['roomPulse','relayPause','relayResume','relayVote','continuityLeave'])await reject(()=>f.call('outsider',op),'permission-denied');
+ await reject(()=>f.call('u1','relayPause',{matchNo:99}),'aborted');
+ await reject(()=>f.call('u1','leave'),'failed-precondition');assert.deepEqual(f.state(),b);
+});
+test('Room: abandon du dernier humain ferme la partie',async()=>{
+ const f=fixture(1);await f.call('u0','continuityLeave');assert.equal(f.state().closed.completed,false);assert.equal(f.state().host,null);
+});
+test('Room: relais refusé dans une partie terminée',async()=>{
+ const f=fixture();f.change(r=>r.game.win=0);await reject(()=>f.call('u1','relayPause'),'failed-precondition');
+});
