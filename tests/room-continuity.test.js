@@ -27,6 +27,8 @@ function fixture(n=4){
  const source=fs.readFileSync(path.join(__dirname,'../functions/index.js'),'utf8');
  new Function('require','exports','Date','Buffer',source)(n=>{
   if(n==='firebase-functions/v2/https')return {onCall:(_,handler)=>handler,HttpsError};
+  if(n==='firebase-functions/v2/scheduler')return {onSchedule:(_,handler)=>handler};
+  if(n==='./room-maintenance')return require('../functions/room-maintenance');
   if(n==='firebase-admin/app')return {initializeApp:()=>{}};
   if(n==='firebase-admin/firestore')return {getFirestore:()=>db};
   if(n==='firebase-admin/auth')return {getAuth:()=>({})};
