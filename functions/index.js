@@ -4,7 +4,8 @@ const {getFirestore,FieldPath}=require('firebase-admin/firestore');
 const {getAuth}=require('firebase-admin/auth');
 const {randomInt,randomBytes,createHash}=require('node:crypto');
 const digest=x=>createHash('sha256').update(x).digest('hex');
-const {init,apply,bot,names}=require('./engine');
+const {init,apply,bot,names,chooseBotMove}=require('./engine');
+const continuity=require('./continuity');
 initializeApp();const db=getFirestore();
 const fail=(code,msg)=>{throw new HttpsError(code,msg)};
 const name=x=>{const n=typeof x==='string'?x.normalize('NFC').trim().replace(/ +/g,' '):'';if(!n)return 'Joueur';if(!validNick(n))fail('invalid-argument','Choisis un nom de 2 à 16 caractères, sans caractères spéciaux.');return n;};
@@ -15,7 +16,7 @@ function matchNumber(r){return Number.isSafeInteger(r.matchNo)&&r.matchNo>=1?r.m
 function matchId(r){return r.code+(matchNumber(r)>1?'-'+matchNumber(r):'');}
 function rematchAvailable(r){return !r.closed&&r.game?.win!=null&&r.seats.filter(s=>s.uid).length>=2&&r.seats.every(s=>s.kind==='bot'||s.uid);}
 function rematchVotes(r){return rematchAvailable(r)?r.seats.map((s,p)=>!!s.uid&&r.rematchVotes?.[p]===s.uid):[false,false,false,false];}
-function startGame(r){r.game=init(r.seats,r.difficulty);r.statMixed=r.seats.some(s=>s.kind==='bot');r.statSeats=r.seats.map(s=>s.uid&&s.permanent?{uid:s.uid}:null);r.rematchVotes=[];}
+function startGame(r){for(const s of r.seats)delete s.relay;r.game=init(r.seats,r.difficulty);continuity.start(r,Date.now());r.statMixed=r.seats.some(s=>s.kind==='bot');r.statSeats=r.seats.map(s=>s.uid&&s.permanent?{uid:s.uid}:null);r.rematchVotes=[];}
 function voteRematch(tx,r,p,uid,permanent,ready){
  if(!rematchAvailable(r))fail('failed-precondition','La revanche nécessite tous les joueurs du salon.');
  if(typeof ready!=='boolean')fail('invalid-argument','Confirmation invalide.');
@@ -80,8 +81,8 @@ async function moderationAction(req,permanent,d){
  return {ok:true};
 }
 function view(r,uid){const seat=r.seats.findIndex(s=>s.uid===uid),g=r.game;if(seat<0)fail('permission-denied','Invitation nécessaire');const publicGame=g?{...g}:null;if(publicGame)delete publicGame.stats;
-return {matchNo:matchNumber(r),rematch:rematchAvailable(r)?{votes:rematchVotes(r)}:null,summary:g?.win!=null&&g.stats?.version===1?{metrics:g.stats.players[seat],totalTurns:g.stats.totalTurns}:null,chat:r.chat||[],chatSeq:r.chatSeq||0,pings:r.pings||[],difficulty:r.difficulty||'normal',code:r.code,rev:r.rev,host:r.host===uid,seat,closed:r.closed||null,seats:r.seats.map(s=>({kind:s.kind,name:s.name,avatar:avatars.includes(s.avatar)?s.avatar:null,me:s.uid===uid,ref:seatRef(r,s)})),game:g&&!r.closed?{...publicGame,seat,deck:[],humans:[seat],revealed:true,hands:g.hands.map((h,p)=>p===seat?h:h.map(()=>({r:'?',s:''})))}:null};}
-function publish(tx,ref,r){tx.set(ref,{json:JSON.stringify(r),updatedAt:new Date(),activeUids:!r.closed&&r.game?.win==null?r.seats.filter(s=>s.uid).map(s=>s.uid):[],finishedUids:r.game?.win!=null?r.seats.filter(s=>s.uid).map(s=>s.uid):[]});for(const s of r.seats)if(s.uid)tx.set(ref.collection('views').doc(s.uid),{json:JSON.stringify(view(r,s.uid))});}
+return {continuity:continuity.status(r,Date.now()),matchNo:matchNumber(r),rematch:rematchAvailable(r)?{votes:rematchVotes(r)}:null,summary:g?.win!=null&&g.stats?.version===1?{metrics:g.stats.players[seat],totalTurns:g.stats.totalTurns}:null,chat:r.chat||[],chatSeq:r.chatSeq||0,pings:r.pings||[],difficulty:r.difficulty||'normal',code:r.code,rev:r.rev,host:r.host===uid,seat,closed:r.closed||null,seats:r.seats.map(s=>({kind:continuity.botControlled(s)?'bot':s.kind,relay:s.relay?.reason||null,replacement:!!s.replacement,name:s.name,avatar:avatars.includes(s.avatar)?s.avatar:null,me:s.uid===uid,ref:seatRef(r,s)})),game:g&&!r.closed?{...publicGame,seat,deck:[],humans:continuity.controlling(r.seats[seat])?[seat]:[],revealed:true,hands:g.hands.map((h,p)=>p===seat?h:h.map(()=>({r:'?',s:''})))}:null};}
+function publish(tx,ref,r){continuity.ensure(r,Date.now());tx.set(ref,{json:JSON.stringify(r),updatedAt:new Date(),activeUids:!r.closed&&r.game?.win==null?r.seats.filter(s=>s.uid).map(s=>s.uid):[],finishedUids:r.game?.win!=null?r.seats.filter(s=>s.uid).map(s=>s.uid):[]});for(const s of r.seats)if(s.uid)tx.set(ref.collection('views').doc(s.uid),{json:JSON.stringify(view(r,s.uid))});}
 // Private game summaries; local submissions are always unverified.
 function saveStat(tx,r,p,outcome){
  const t=r.game?.stats,entry=r.statSeats?.[p];if(t?.version!==1||!entry?.uid||entry.uid!==r.seats[p]?.uid)return;
@@ -163,8 +164,8 @@ async function socialAction(uid,d){
  });
 }
 // Preliminary abuse protection. Per-instance limits are not a global quota.
-const allowedOps=new Set(['moderationList','moderationReview','roomReport','roomBlock','safetyList','safetyUnblock','socialList','presence','friendRequest','friendAccept','friendRemove','friendBlock','friendUnblock','friendInvite','inviteDismiss','profileGet','profileSave','statsGet','statsSync','notifications','list','create','get','join','transfer','claim','chat','ping','close','leave','start','rematch','play','bot']);
-const limitedOps={moderationList:['moderationRead',15],moderationReview:['moderationWrite',10],roomReport:['report',6],roomBlock:['safetyWrite',10],safetyUnblock:['safetyWrite',10],safetyList:['safetyRead',10],get:['get',40],play:['play',40],bot:['bot',60],chat:['chat',20],ping:['ping',25],rematch:['rematch',12],statsGet:['statsRead',8],statsSync:['statsSync',20],create:['create',6],transfer:['transfer',6],claim:['claim',12],join:['join',20],notifications:['poll',30],list:['poll',30],socialList:['poll',30],presence:['poll',30],friendRequest:['socialWrite',20],friendAccept:['socialWrite',20],friendRemove:['socialWrite',20],friendBlock:['socialWrite',20],friendUnblock:['socialWrite',20],friendInvite:['socialWrite',20],inviteDismiss:['socialWrite',20],profileSave:['socialWrite',20]};
+const allowedOps=new Set(['moderationList','moderationReview','roomReport','roomBlock','safetyList','safetyUnblock','socialList','presence','friendRequest','friendAccept','friendRemove','friendBlock','friendUnblock','friendInvite','inviteDismiss','profileGet','profileSave','statsGet','statsSync','notifications','list','create','get','join','transfer','claim','chat','ping','close','leave','start','rematch','play','bot','roomPulse','relayPause','relayResume','relayVote','continuityLeave']);
+const limitedOps={roomPulse:['roomPulse',8],relayPause:['relayControl',12],relayResume:['relayControl',12],relayVote:['relayVote',12],continuityLeave:['leave',6],moderationList:['moderationRead',15],moderationReview:['moderationWrite',10],roomReport:['report',6],roomBlock:['safetyWrite',10],safetyUnblock:['safetyWrite',10],safetyList:['safetyRead',10],get:['get',40],play:['play',40],bot:['bot',60],chat:['chat',20],ping:['ping',25],rematch:['rematch',12],statsGet:['statsRead',8],statsSync:['statsSync',20],create:['create',6],transfer:['transfer',6],claim:['claim',12],join:['join',20],notifications:['poll',30],list:['poll',30],socialList:['poll',30],presence:['poll',30],friendRequest:['socialWrite',20],friendAccept:['socialWrite',20],friendRemove:['socialWrite',20],friendBlock:['socialWrite',20],friendUnblock:['socialWrite',20],friendInvite:['socialWrite',20],inviteDismiss:['socialWrite',20],profileSave:['socialWrite',20]};
 const rateWindows=new Map();
 function consumeRate(uid,bucket,limit,now=Date.now()){
  const key=uid+':'+bucket;let entry=rateWindows.get(key);
@@ -225,6 +226,13 @@ const ref=db.collection('rooms').doc(code);
 return db.runTransaction(async tx=>{const snap=await tx.get(ref);if(!snap.exists)fail('not-found','Salon introuvable');const r=JSON.parse(snap.data().json);let p=r.seats.findIndex(s=>s.uid===uid);
 if(d.op==='roomReport'||d.op==='roomBlock')return roomSafety(tx,r,p,uid,d);
 if(r.closed){if(p>=0&&d.op==='get')return view(r,uid);fail('failed-precondition','Ce salon est fermé');}
+// Presence is server-timed and never advances the game revision or fans out views.
+if(d.op==='roomPulse'){
+ if(p<0)fail('permission-denied','Invitation nécessaire');
+ const now=Date.now();
+ if(continuity.pulse(r,p,now))tx.update(ref,{json:JSON.stringify(r)});
+ return {continuity:continuity.status(r,now),rev:r.rev};
+}
 if(d.op==='chat'){
  if(p<0)fail('permission-denied','Invitation nécessaire');
  if(!r.game)fail('failed-precondition','La partie n’a pas commencé');
@@ -246,13 +254,56 @@ if(d.op==='ping'){
  return {ping};
 }
 if(d.op==='transfer'){if(p<0)fail('permission-denied','Invitation nécessaire');const token=randomBytes(16).toString('hex');r.seats[p].transfer={hash:digest(token),expires:Date.now()+10*60*1000};tx.set(ref,{json:JSON.stringify(r),updatedAt:new Date()},{merge:true});return {token};}
-if(d.op==='claim'){const token=String(d.token||'');if(!/^[a-f0-9]{32}$/.test(token))fail('invalid-argument','Code de transfert invalide');const h=digest(token);const target=r.seats.findIndex(s=>s.uid&&s.transfer?.hash===h&&s.transfer.expires>Date.now());if(target<0)fail('permission-denied','Code expiré ou invalide');if(p>=0&&p!==target)fail('failed-precondition','Tu occupes déjà une autre place dans ce salon');const old=r.seats[target].uid;if(old!==uid)await checkRoomCompatibility(tx,r.seats.map((s,k)=>k===target?uid:s.uid));if(old!==uid&&r.game?.win===null)saveStat(tx,r,target,'interrupted');if(old!==uid)r.rematchVotes=[];r.seats[target].uid=uid;r.seats[target].permanent=permanent;delete r.seats[target].transfer;if(r.host===old)r.host=uid;if(old!==uid)tx.delete(ref.collection('views').doc(old));r.rev++;publish(tx,ref,r);return view(r,uid);}
+if(d.op==='claim'){const token=String(d.token||'');if(!/^[a-f0-9]{32}$/.test(token))fail('invalid-argument','Code de transfert invalide');const h=digest(token);const target=r.seats.findIndex(s=>s.uid&&s.transfer?.hash===h&&s.transfer.expires>Date.now());if(target<0)fail('permission-denied','Code expiré ou invalide');if(p>=0&&p!==target)fail('failed-precondition','Tu occupes déjà une autre place dans ce salon');const old=r.seats[target].uid;if(old!==uid)await checkRoomCompatibility(tx,r.seats.map((s,k)=>k===target?uid:s.uid));if(old!==uid&&r.game?.win===null)saveStat(tx,r,target,'interrupted');if(old!==uid)r.rematchVotes=[];r.seats[target].uid=uid;r.seats[target].permanent=permanent;delete r.seats[target].transfer;if(old!==uid)continuity.resetSeat(r,target,Date.now());if(r.host===old)r.host=uid;if(old!==uid)tx.delete(ref.collection('views').doc(old));r.rev++;publish(tx,ref,r);return view(r,uid);}
 if(d.op==='join'){if(p>=0)return view(r,uid);if(r.game)fail('failed-precondition','Partie déjà commencée');p=Number.isInteger(d.seat)?d.seat:r.seats.findIndex(s=>s.kind==='guest'&&!s.uid);if(!r.seats[p]||r.seats[p].kind!=='guest'||r.seats[p].uid)fail('failed-precondition','Place indisponible');await checkRoomCompatibility(tx,[...r.seats.map(s=>s.uid),uid]);r.seats[p].uid=uid;r.seats[p].name=playerProfile?.nickname||name(d.name);r.seats[p].avatar=playerProfile?.avatar||null;r.seats[p].permanent=permanent;}
 else{if(p<0)fail('permission-denied','Invitation nécessaire');if(d.op==='get')return view(r,uid);if(d.rev!==r.rev)fail('aborted','État périmé');
-if(d.op==='close'){if(r.host!==uid)fail('permission-denied','Seul l’hôte peut fermer le salon');if(r.game?.win===null)for(let k=0;k<4;k++)saveStat(tx,r,k,k===p?'abandoned':'interrupted');r.closed={by:r.seats[p].name,at:Date.now(),completed:r.game?.win!=null};}
+if(d.op==='relayPause'||d.op==='relayResume'||d.op==='relayVote'||d.op==='continuityLeave'){
+ const g=r.game,now=Date.now();
+ if(!g||g.win!==null)fail('failed-precondition','Partie inactive');
+ if(d.matchNo!==matchNumber(r))fail('aborted','La partie a changé.');
+ continuity.pulse(r,p,now);
+ const log=message=>{g.logs.unshift(message);g.logs=g.logs.slice(0,80);};
+ if(d.op==='relayPause'){
+  if(!continuity.setRelay(r,p,'personal',now))fail('failed-precondition','Relais indisponible');
+  log(r.seats[p].name+' confie temporairement sa place à l’IA.');
+ }else if(d.op==='relayResume'){
+  if(!continuity.resume(r,p,now))fail('failed-precondition','Aucun relais à reprendre');
+  log(r.seats[p].name+' reprend le contrôle.');
+ }else if(d.op==='relayVote'){
+  if(typeof d.proposalId!=='string'||d.proposalId.length>100||typeof d.approve!=='boolean')fail('invalid-argument','Vote invalide');
+  const result=continuity.vote(r,p,d.proposalId,d.approve,now);
+  if(!result.ok)fail('failed-precondition','Cette proposition a changé ou tu ne peux pas voter.');
+  if(result.accepted){
+   const target=result.proposal.target,seat=r.seats[target];
+   if(result.proposal.reason==='departed'){
+    if(seat.kind!=='vacant')fail('aborted','La place a changé.');
+    r.seats[target]={kind:'bot',uid:null,name:'IA '+names[target],replacement:true};
+    g.playerNames[target]=r.seats[target].name;r.statMixed=true;
+    continuity.clear(r,target);log('L’IA reprend la place de '+seat.name+' avec l’accord des joueurs.');
+   }else{
+    if(!continuity.setRelay(r,target,result.proposal.reason,now))fail('aborted','Le joueur est revenu.');
+    log(seat.name+' est temporairement remplacé par l’IA avec l’accord des joueurs.');
+   }
+  }
+ }else{
+  const seat=r.seats[p];
+  saveStat(tx,r,p,'abandoned');r.statMixed=true;r.rematchVotes=[];
+  continuity.markDeparture(r,p,now);
+  r.seats[p]={kind:'vacant',uid:null,name:seat.name};
+  const remaining=r.seats.filter(continuity.human);
+  if(r.host===uid){
+   const next=remaining.find(continuity.controlling)||remaining[0];
+   r.host=next?.uid||null;if(next)next.kind='host';
+  }
+  if(!remaining.length)r.closed={by:seat.name,at:now,completed:false};
+  log(seat.name+' quitte la partie; un relais IA doit être approuvé.');
+  tx.delete(ref.collection('views').doc(uid));r.rev++;publish(tx,ref,r);return {left:true};
+ }
+}
+else if(d.op==='close'){if(r.host!==uid)fail('permission-denied','Seul l’hôte peut fermer le salon');if(r.game?.win===null)for(let k=0;k<4;k++)saveStat(tx,r,k,k===p?'abandoned':'interrupted');r.closed={by:r.seats[p].name,at:Date.now(),completed:r.game?.win!=null};}
 else if(d.op==='leave'){if(r.host===uid)fail('failed-precondition','L’hôte doit fermer le salon');const seat=r.seats[p];r.rematchVotes=[];if(r.game&&r.game.win===null){saveStat(tx,r,p,'abandoned');r.statMixed=true;r.seats[p]={kind:'bot',uid:null,name:'IA '+names[p]};r.game.playerNames[p]=r.seats[p].name;r.game.logs.unshift(seat.name+' quitte la partie; l’IA prend sa place.');}else if(!r.game){r.seats[p]={kind:'guest',uid:null,name:''};}else{r.seats[p]={kind:'guest',uid:null,name:seat.name};}tx.delete(ref.collection('views').doc(uid));r.rev++;publish(tx,ref,r);return {left:true};}
 else if(d.op==='start'){if(r.host!==uid||r.game||r.seats.some(s=>s.kind!=='bot'&&!s.uid))fail('failed-precondition','Attends les invités');await checkRoomCompatibility(tx,r.seats.map(s=>s.uid));r.seats[p].permanent=permanent;startGame(r);}
 else if(d.op==='rematch'){if(d.ready===true&&rematchAvailable(r))await checkRoomCompatibility(tx,r.seats.map(s=>s.uid));voteRematch(tx,r,p,uid,permanent,d.ready);}
-else if(d.op==='play'||d.op==='bot'){const g=r.game;if(!g||g.win!==null)fail('failed-precondition','Partie inactive');if(d.op==='play'){if(g.turn!==p)fail('permission-denied','Pas ton tour');try{apply(g,d.ci,d.ai)}catch(e){fail('invalid-argument',e.message);}}else{if(r.seats[g.turn].kind!=='bot')fail('failed-precondition','Tour humain');bot(g);}saveFinishedStats(tx,r);}
+else if(d.op==='play'||d.op==='bot'){const g=r.game;if(!g||g.win!==null)fail('failed-precondition','Partie inactive');if(d.op==='play'){if(g.turn!==p||!continuity.controlling(r.seats[p]))fail('permission-denied','Pas ton tour ou relais IA actif');continuity.pulse(r,p,Date.now());try{apply(g,d.ci,d.ai)}catch(e){fail('invalid-argument',e.message);}}else{const seat=r.seats[g.turn];if(!continuity.botControlled(seat))fail('failed-precondition','Tour humain');continuity.pulse(r,p,Date.now());if((seat.relay||seat.replacement)&&!g.skip){const best=chooseBotMove(g.b,g.turn,g.hands[g.turn],'normal');if(!best)fail('failed-precondition','Aucun coup IA');apply(g,best.ci,best.ai);}else bot(g);}saveFinishedStats(tx,r);}
 else fail('invalid-argument','Action inconnue');}
 r.rev++;publish(tx,ref,r);return view(r,uid);});});
