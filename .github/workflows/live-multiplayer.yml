@@ -12,8 +12,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   live:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Bootstrap first live multiplayer smoke run')
-    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.head_commit.message == 'Run live smoke test on supported Ubuntu 24.04')
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
