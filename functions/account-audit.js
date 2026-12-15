@@ -3,9 +3,24 @@
 const PROJECT='tock-marceau';
 const ownCollections=['profiles','social','presence','playerBlocks','moderationRate','playerStats'];
 const array=v=>Array.isArray(v)?v:[];
+const {planAccountDocument}=require('./account-data-cleanup');
+const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const validUid=v=>typeof v==='string'&&v.length>0&&v.length<=128&&!v.includes('/')&&v!=='.'&&v!=='..';
+const optionalUid=v=>v==null||validUid(v);
+const optionalList=(v,check)=>v===undefined||(Array.isArray(v)&&v.every(check));
+const identityEntry=v=>v===null||(record(v)&&optionalUid(v.uid));
 function roomReferences(data,uid){
  let room;try{room=JSON.parse(data?.json);}catch{return {invalid:true,matched:false};}
- if(!room||!Array.isArray(room.seats)||room.seats.length!==4)return {invalid:true,matched:false};
+ if(!record(room)||!Array.isArray(room.seats)||room.seats.length!==4||
+  room.seats.some(s=>!record(s)||!optionalUid(s.uid))||
+  !optionalUid(room.host)||!optionalList(room.statSeats,identityEntry)||
+  !optionalList(room.rematchVotes,optionalUid)||
+  (room.continuity!=null&&!record(room.continuity))||
+  !optionalList(room.continuity?.seen,identityEntry)||
+  (room.continuity?.vote!=null&&!record(room.continuity.vote))||
+  !optionalList(room.continuity?.vote?.yes,optionalUid)||
+  !optionalList(data.activeUids,validUid)||!optionalList(data.finishedUids,validUid))
+  return {invalid:true,matched:false};
  const matched=room.host===uid||room.seats.some(s=>s?.uid===uid)||
   array(room.statSeats).some(s=>s?.uid===uid)||array(room.rematchVotes).includes(uid)||
   array(room.continuity?.seen).some(s=>s?.uid===uid)||array(room.continuity?.vote?.yes).includes(uid)||
@@ -27,7 +42,7 @@ async function scan(base,{limit,pageSize},visit){
 async function auditAccount(db,documentId,uid,{limit=500,pageSize=100}={}){
  if(typeof uid!=='string'||!uid.length||uid.length>128||uid.includes('/')||uid==='.'||uid==='..')throw Error('Invalid account identifier');
  if(!Number.isSafeInteger(limit)||limit<1||limit>1000||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>100)throw Error('Invalid scan limits');
- const report={project:PROJECT,mode:'read-only',own:{},scans:{},references:{rooms:0,closedRooms:0,startedRooms:0,invalidRooms:0,views:0,friendCodes:0,socialDocuments:0,blockDocuments:0,moderationReports:0,ownGames:0},scanComplete:false,fullErasureInventory:false};
+ const report={project:PROJECT,mode:'read-only',own:{},scans:{},references:{rooms:0,closedRooms:0,startedRooms:0,invalidRooms:0,views:0,friendCodes:0,socialDocuments:0,blockDocuments:0,moderationReports:0,ownGames:0},invalidReferenceDocuments:0,scanComplete:false,fullErasureInventory:false};
  for(const name of ownCollections)report.own[name]=(await db.collection(name).doc(uid).get()).exists;
  const r=report.references,opts={limit,pageSize};
  const ordered=name=>db.collection(name).orderBy(documentId);
@@ -37,18 +52,28 @@ async function auditAccount(db,documentId,uid,{limit=500,pageSize=100}={}){
  });
  // Collection group scan includes orphaned views below deleted room parents.
  report.scans.views=await scan(db.collectionGroup('views').orderBy(documentId),opts,doc=>{if(doc.id===uid)r.views++;});
- report.scans.friendCodes=await scan(ordered('friendCodes'),opts,doc=>{if(doc.data()?.uid===uid)r.friendCodes++;});
+ report.scans.friendCodes=await scan(ordered('friendCodes'),opts,doc=>{
+  const d=doc.data();
+  if(!record(d)||!validUid(d.uid))report.invalidReferenceDocuments++;
+  if(d?.uid===uid)r.friendCodes++;
+ });
  report.scans.social=await scan(ordered('social'),opts,doc=>{
-  const d=doc.data();if(doc.id!==uid&&(array(d?.edges).some(e=>e?.uid===uid)||array(d?.invites).some(i=>i?.from===uid)))r.socialDocuments++;
+  const d=doc.data();
+  if(doc.id!==uid&&planAccountDocument('social/'+doc.id,d,uid).action==='review')report.invalidReferenceDocuments++;
+  if(doc.id!==uid&&(array(d?.edges).some(e=>e?.uid===uid)||array(d?.invites).some(i=>i?.from===uid)))r.socialDocuments++;
  });
  report.scans.playerBlocks=await scan(ordered('playerBlocks'),opts,doc=>{
-  if(doc.id!==uid&&array(doc.data()?.entries).some(e=>e?.uid===uid))r.blockDocuments++;
+  const d=doc.data();
+  if(doc.id!==uid&&planAccountDocument('playerBlocks/'+doc.id,d,uid).action==='review')report.invalidReferenceDocuments++;
+  if(doc.id!==uid&&array(d?.entries).some(e=>e?.uid===uid))r.blockDocuments++;
  });
  report.scans.moderationReports=await scan(ordered('moderationReports'),opts,doc=>{
-  const d=doc.data();if([d?.reporterUid,d?.targetUid,d?.reviewerUid].includes(uid))r.moderationReports++;
+  const d=doc.data(),ids=[d?.reporterUid,d?.targetUid,d?.reviewerUid];
+  if(!record(d)||ids.some(x=>!optionalUid(x)))report.invalidReferenceDocuments++;
+  if(ids.includes(uid))r.moderationReports++;
  });
  report.scans.ownGames=await scan(db.collection('playerStats').doc(uid).collection('games').orderBy(documentId),opts,()=>{r.ownGames++;});
- report.scanComplete=Object.values(report.scans).every(s=>s.complete)&&r.invalidRooms===0;
+ report.scanComplete=Object.values(report.scans).every(s=>s.complete)&&r.invalidRooms===0&&report.invalidReferenceDocuments===0;
  // Old nicknames in shared histories, other players' local results, logs, backups,
  // authentication and local devices cannot be fully inventoried by this scan.
  return report;

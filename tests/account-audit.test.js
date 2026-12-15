@@ -75,3 +75,33 @@ test('read errors are propagated rather than presenting incomplete results as su
  const db=fixture(),collection=db.collection;db.collection=name=>{if(name==='rooms')throw Error('read failed');return collection(name);};
  await assert.rejects(auditAccount(db,FIELD,UID),/read failed/);
 });
+
+test('audit refuses malformed room identity containers rather than silently ignoring them',async()=>{
+ const rooms=[
+  room('bad-votes',{rematchVotes:{uid:UID}}),
+  room('bad-seats',{seats:[null,...seats().slice(1)]}),
+  room('bad-stat',{statSeats:[{uid:{value:UID}}]}),
+  room('bad-seen',{continuity:{seen:UID}}),
+  room('bad-yes',{continuity:{vote:{yes:[{uid:UID}]}}}),
+  room('bad-index',{}, {activeUids:UID})
+ ];
+ const r=await auditAccount(fixture({rooms}),FIELD,UID);
+ assert.equal(r.references.invalidRooms,rooms.length);
+ assert.equal(r.scanComplete,false);
+});
+test('audit rejects malformed reverse reference documents even when no exact match is detected',async()=>{
+ const r=await auditAccount(fixture({
+  friendCodes:[doc('bad-code',{uid:{value:UID}})],
+  social:[doc(OTHER,{edges:{uid:UID}})],
+  playerBlocks:[doc(OTHER,{entries:[{uid:null}]})],
+  moderationReports:[doc('bad-report',{targetUid:[UID]})]
+ }),FIELD,UID);
+ assert.equal(r.invalidReferenceDocuments,4);
+ assert.equal(r.scanComplete,false);
+ assert.equal(r.fullErasureInventory,false);
+ assert.ok(!JSON.stringify(r).includes(UID));
+});
+test('audit accepts optional fields, null seats and sparse rematch vote placeholders used by game',async()=>{
+ const r=await auditAccount(fixture({rooms:[room('valid',{statSeats:[null,{uid:UID}],rematchVotes:[null,UID],continuity:{seen:[null,{uid:UID}],vote:{yes:[null,UID]}}})]}),FIELD,UID);
+ assert.equal(r.scanComplete,true);assert.equal(r.references.rooms,1);assert.equal(r.invalidReferenceDocuments,0);
+});
