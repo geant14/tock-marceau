@@ -457,7 +457,7 @@ function homeButton(icon,title,desc,action){return '<button class="home-tile" on
 function showStart(){
  if(onlineBusy||botAnimation||dealAnimation)return;if(tutorial)endTutorial(false);if(onlineView){showOnlineLobby();return;}clearTimeout(botTimer);homeTarget='';onlineScreen='home';
  const identity=localStatsIdentity(),saved=readLocal('tock-online-room-v23'),local=!!(S&&S.win===null),remote=typeof saved==='string'&&roomPattern.test(saved),label=identity?identity.label:'Mode invité';
- onlineOverlay('<div class="home-menu"><div class="home-head"><span class="eyebrow">Édition familiale · 0.36.0</span><button onclick="showHomeSettings()" aria-label="Réglages">⚙</button></div><div class="home-brand"><h1>TOCK <span>/ MARCEAU</span></h1><div class="home-balls" aria-hidden="true">'+colors.map(c=>'<i style="--ball:'+c+'"></i>').join('')+'</div><p>Deux équipes. Huit billes au ciel.</p></div><button class="home-profile" onclick="openHomeAccount(&quot;profile&quot;)"><span class="home-avatar">'+(avatarIcon(playerProfile?.avatar)||'♟')+'</span><span><b>'+esc(identity?'Salut, '+label+'!':'Mon espace joueur')+'</b><small>'+esc(identity?'Mon profil et mon compte':'Connecte-toi pour enregistrer tes résultats')+'</small></span><span aria-hidden="true">›</span></button>'+
+ onlineOverlay('<div class="home-menu"><div class="home-head"><span class="eyebrow">Édition familiale · 0.37.0</span><button onclick="showHomeSettings()" aria-label="Réglages">⚙</button></div><div class="home-brand"><h1>TOCK <span>/ MARCEAU</span></h1><div class="home-balls" aria-hidden="true">'+colors.map(c=>'<i style="--ball:'+c+'"></i>').join('')+'</div><p>Deux équipes. Huit billes au ciel.</p></div><button class="home-profile" onclick="openHomeAccount(&quot;profile&quot;)"><span class="home-avatar">'+(avatarIcon(playerProfile?.avatar)||'♟')+'</span><span><b>'+esc(identity?'Salut, '+label+'!':'Mon espace joueur')+'</b><small>'+esc(identity?'Mon profil et mon compte':'Connecte-toi pour enregistrer tes résultats')+'</small></span><span aria-hidden="true">›</span></button>'+
  (local?'<button class="mode primary home-resume" onclick="resume()">▶ Reprendre ma partie<small>'+esc((localModes[mode]?.[0]||'Local')+' · Manche '+S.round+' · '+displayName(S.turn))+'</small></button>':'')+
  (remote?'<button class="mode '+(!local?'primary ':'')+'home-resume" onclick="openOnlineSetup()">↗ Retrouver mes parties en ligne<small>Salon '+esc(saved)+'</small></button>':'')+
  '<div class="home-grid">'+homeButton('◎','Jouer en ligne','Salons privés avec tes amis','openOnlineSetup()')+homeButton('♟','Jouer en local','Solo, coop ou à quatre','showLocalSetup()')+homeButton('▥','Mes statistiques','Performances et records','openHomeAccount(&quot;stats&quot;)')+homeButton('♣','Mes amis','Invitations et joueurs','openHomeAccount(&quot;friends&quot;)')+'</div><button class="mode tutorial-entry" onclick="showTutorialMenu()">Apprendre à jouer<small>Tutoriel interactif · '+tutorialProgress().length+' / '+tutorialLessons.length+' exercices</small></button><button class="home-rules" onclick="showRules()">Voir le règlement officiel ›</button><button class="home-rules" id="installTock" onclick="showInstallTock()">Installer Tock sur mon appareil ›</button>'+(local?'<button class="home-rules exit-danger" onclick="showExitMenu()">Gérer la partie locale en cours</button>':'')+'</div>');
@@ -483,7 +483,7 @@ function showLocalSetup(m){
 function chooseLocalMode(m){if(!Object.hasOwn(localModes,m))return;localMode=m;writeLocal('tock-local-mode-v1',m);document.querySelectorAll('[data-local-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.localMode===m)));$('localDifficulty').hidden=m==='local';}
 function beginLocalSetup(){writeLocal('tock-local-mode-v1',localMode);fresh(localMode);}
 function leaveLocalSetup(){captureNames();savePrefs();showStart();}
-function showHomeSettings(){if(onlineBusy||onlineView||botAnimation||dealAnimation)return;clearTimeout(botTimer);onlineScreen='homeSettings';onlineOverlay('<div class="eyebrow">Préférences</div><h1>Réglages</h1><div class="sectiontitle">Thème du plateau</div>'+homeThemes()+'<label class="online-label">Vitesse des animations<select class="online-choice" onchange="setSpeed(this.value)">'+[['normal','Normale'],['fast','Rapide'],['instant','Instantanée']].map(([k,v])=>'<option value="'+k+'" '+(speed===k?'selected':'')+'>'+v+'</option>').join('')+'</select></label><button class="mode" onclick="showAccountPrivacy()">Confidentialité et compte<small>Mes données et demandes de suppression</small></button><button class="mode" onclick="showBetaFeedback()">Donner mon avis<small>Problème, suggestion ou règle du jeu</small></button><button class="resume-btn" onclick="showStart()">Retour au menu</button>');}
+function showHomeSettings(){if(onlineBusy||onlineView||botAnimation||dealAnimation)return;clearTimeout(botTimer);onlineScreen='homeSettings';onlineOverlay('<div class="eyebrow">Préférences</div><h1>Réglages</h1><div class="sectiontitle">Thème du plateau</div>'+homeThemes()+'<label class="online-label">Vitesse des animations<select class="online-choice" onchange="setSpeed(this.value)">'+[['normal','Normale'],['fast','Rapide'],['instant','Instantanée']].map(([k,v])=>'<option value="'+k+'" '+(speed===k?'selected':'')+'>'+v+'</option>').join('')+'</select></label><button class="mode" onclick="showPushSettings()">Notifications push<small>Choisir les alertes de cet appareil</small></button><button class="mode" onclick="showAccountPrivacy()">Confidentialité et compte<small>Mes données et demandes de suppression</small></button><button class="mode" onclick="showBetaFeedback()">Donner mon avis<small>Problème, suggestion ou règle du jeu</small></button><button class="resume-btn" onclick="showStart()">Retour au menu</button>');}
 function resume(){if(tutorial){onlineScreen='tutorial';hideOverlay();render();return;}onlineScreen='';if(onlineView){if(onlineView.game){resumeOnline();}else showOnlineLobby();return;}hideOverlay();if(pendingDeal){pendingDeal=false;deal();return;}if(S){selected=-1;filter=null;options=[];splitPick=null;S.revealed=mode==='solo'||!S.humans.includes(S.turn);render();}if(S&&S.win===null&&!S.humans.includes(S.turn)){clearTimeout(botTimer);botTimer=setTimeout(botPlay,BOT_PACE.think);}}
 
 
@@ -586,6 +586,67 @@ const firebaseConfig = {
   "messagingSenderId": "734374142471",
   "appId": "1:734374142471:web:c776b52552703c775180a2"
 };
+
+const PUSH_VAPID='BLljomh8EteH3CLvmpCDSdqU_B7HlZQDoDDwPwygj0AYUZg3AP8aTweQ5d_9dzNQurHWckEkkv8ag-g8-Km0FLw',PUSH_PREF='tock-push-pref-v1',PUSH_CACHE='tock-push-binding-v1';
+const PUSH_KINDS={turn:'À mon tour de jouer',invite:'Invitation à une partie',ready:'Partie prête à commencer',joined:'Joueur rejoint',abandoned:'Joueur quitte',finished:'Partie terminée'};
+let pushBusy=false,pushUnsub=null;
+function pushStatus(message){const el=$('pushStatus');if(el)el.textContent=message;}
+async function clearPushBinding(){
+ if(!('serviceWorker' in navigator)||!('caches' in window))return;
+ const reg=await navigator.serviceWorker.getRegistration('./');
+ if(reg){const cache=await caches.open(PUSH_CACHE);await cache.delete(new URL('push-binding',reg.scope).href);for(const n of await reg.getNotifications())if(n.data?.tockPush)n.close();}
+ if(pushUnsub){pushUnsub();pushUnsub=null;}
+}
+async function disablePushForAccount(auth){
+ const pref=readLocal(PUSH_PREF);if(!pref)return;
+ await clearPushBinding();writeLocal(PUSH_PREF,null);
+ if(auth?.currentUser?.uid===pref.uid&&onlineAgeAllowed()){try{const client=await getOnlineClient();if(client.uid===pref.uid)await client.request({op:'pushRemove',binding:pref.binding});}catch(_){}}
+}
+async function reconcilePush(user){
+ const pref=readLocal(PUSH_PREF);if(pref&&pref.uid!==user?.uid){await clearPushBinding();writeLocal(PUSH_PREF,null);}
+}
+function showPushSettings(){
+ if(onlineBusy||onlineView||pushBusy)return;
+ onlineScreen='pushSettings';
+ if(!socialEligible()){onlineOverlay('<div class="eyebrow">Notifications</div><h1>Notifications push</h1><p>Connecte-toi avec un compte permanent et crée ton profil.</p><button class="mode" onclick="openHomeAccount(&quot;profile&quot;)">Mon compte</button><button onclick="showHomeSettings()">Retour</button>');return;}
+ const pref=readLocal(PUSH_PREF),active=pref?.uid===accountUser.uid;
+ onlineOverlay('<div class="eyebrow">Préférences</div><h1>Notifications push</h1><p>Sur iPhone ou iPad, ouvre Tock depuis son icône sur l’écran d’accueil. Aucun nom ni carte sur les alertes.</p><p id="pushStatus" role="status">'+(active?'Appareil enregistré. Renouvelle au besoin.':'Non activées sur cet appareil.')+'</p>'+Object.entries(PUSH_KINDS).map(([k,label])=>'<label class="online-label"><input type="checkbox" data-push-kind="'+k+'" '+(!active||pref.kinds.includes(k)?'checked':'')+'> '+label+'</label>').join('')+'<button class="mode primary" onclick="enablePush()">Activer / enregistrer mes choix</button><button class="mode" onclick="testPush()">Envoyer une notification test</button><button class="mode" onclick="disablePush()">Désactiver sur cet appareil</button><button onclick="showHomeSettings()">Retour</button>');
+}
+function pushWorkerReady(reg){
+ return new Promise((resolve,reject)=>{if(!reg?.active)return reject(Error('Actualise Tock et rouvre l’application.'));const ch=new MessageChannel();const timer=setTimeout(()=>{ch.port1.close();reject(Error('Actualise Tock et rouvre l’application.'));},2500);ch.port1.onmessage=e=>{clearTimeout(timer);ch.port1.close();if(e.data==='tock-push-ready')resolve();else reject(Error('Notifications indisponibles sur cet appareil.'));};reg.active.postMessage('tock-push-probe',[ch.port2]);});
+}
+async function enablePush(){
+ if(pushBusy||!socialEligible())return;
+ const uid=accountUser.uid,kinds=[...document.querySelectorAll('[data-push-kind]:checked')].map(x=>x.dataset.pushKind);
+ if(!kinds.length){pushStatus('Choisis au moins une alerte.');return;}
+ if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)||!('caches' in window)){pushStatus('Notifications non prises en charge. Sur iPhone, installe Tock sur l’écran d’accueil.');return;}
+ pushBusy=true;let pref=null;
+ try{
+  if(await Notification.requestPermission()!=='granted')throw Error('Permission refusée. Vérifie les réglages de ton appareil.');
+  const {app,auth}=await getAuthContext();if(auth.currentUser?.uid!==uid)throw Error('Le compte a changé.');
+  const sdk=await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging.js');if(!await sdk.isSupported())throw Error('Notifications non prises en charge.');
+  const reg=await navigator.serviceWorker.getRegistration('./');await pushWorkerReady(reg);
+  const messaging=sdk.getMessaging(app),token=await sdk.getToken(messaging,{vapidKey:PUSH_VAPID,serviceWorkerRegistration:reg});
+  if(!token||auth.currentUser?.uid!==uid)throw Error('Enregistrement impossible.');
+  const previous=readLocal(PUSH_PREF),binding=previous?.uid===uid?previous.binding:Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+  pref={uid,binding,kinds};const c=await getOnlineClient();if(c.uid!==uid)throw Error('Le compte a changé.');
+  await c.request({op:'pushRegister',binding,token,kinds});if(auth.currentUser?.uid!==uid)throw Error('Le compte a changé.');
+  const cache=await caches.open(PUSH_CACHE);await cache.put(new URL('push-binding',reg.scope).href,new Response(binding));
+  if(!writeLocal(PUSH_PREF,pref))throw Error('Stockage local indisponible.');
+  if(pushUnsub)pushUnsub();pushUnsub=sdk.onMessage(messaging,async payload=>{const p=readLocal(PUSH_PREF),d=payload.data;if(p?.uid!==auth.currentUser?.uid||p?.binding!==d?.binding)return;if(d.kind==='test'){pushStatus('Notification test reçue !');await reg.showNotification('Tock Marceau',{body:'Ça marche ! Notification test reçue.',tag:d.tag,data:{tockPush:true}});}else refreshNotifications(true);});
+  pushStatus('Notifications activées sur cet appareil.');
+ }catch(e){if(pref){try{await clearPushBinding();writeLocal(PUSH_PREF,null);const c=await getOnlineClient();if(c.uid===pref.uid)await c.request({op:'pushRemove',binding:pref.binding});}catch(_){}}pushStatus(e?.message||'Activation impossible.');}
+ finally{pushBusy=false;}
+}
+async function testPush(){
+ if(pushBusy||!socialEligible())return;const p=readLocal(PUSH_PREF);
+ if(p?.uid!==accountUser.uid){pushStatus('Active les notifications avant le test.');return;}
+ pushBusy=true;try{const c=await getOnlineClient();if(c.uid!==p.uid)throw Error('Le compte a changé.');const r=await c.request({op:'pushTest',binding:p.binding});pushStatus(r.accepted?'Test accepté par Firebase. Vérifie tes notifications.':'Aucun envoi accepté. Réactive les notifications.');}catch(e){pushStatus(e?.message||'Test indisponible.');}finally{pushBusy=false;}
+}
+async function disablePush(){
+ if(pushBusy)return;pushBusy=true;try{const {auth}=await getAuthContext();await disablePushForAccount(auth);pushStatus('Notifications désactivées sur cet appareil.');}catch(e){pushStatus(e?.message||'Désactivation impossible.');}finally{pushBusy=false;}
+}
+
 let onlineClientPromise,authContextPromise,accountChoice=false,accountReturn={code:'',seat:null};
 // Session-only self-declaration. Not proof of age or a server-side control.
 let onlineAgeConfirmed=false;
@@ -610,7 +671,7 @@ function declineOnlineAge(){
 }
 function getAuthContext(){
  if(!onlineAgeAllowed())return Promise.reject(Error('Confirme ton âge avant de jouer en ligne.'));
- if(!authContextPromise)authContextPromise=(async()=>{const base='https://www.gstatic.com/firebasejs/13.4.0/';const [a,b,c,d]=await Promise.all([import(base+'firebase-app.js'),import(base+'firebase-auth.js'),import(base+'firebase-functions.js'),import(base+'firebase-firestore.js')]);const app=a.getApps().length?a.getApp():a.initializeApp(firebaseConfig);const auth=b.getAuth(app);await auth.authStateReady();return {a,b,c,d,app,auth};})().catch(e=>{authContextPromise=undefined;throw e;});return authContextPromise;
+ if(!authContextPromise)authContextPromise=(async()=>{const base='https://www.gstatic.com/firebasejs/13.4.0/';const [a,b,c,d]=await Promise.all([import(base+'firebase-app.js'),import(base+'firebase-auth.js'),import(base+'firebase-functions.js'),import(base+'firebase-firestore.js')]);const app=a.getApps().length?a.getApp():a.initializeApp(firebaseConfig);const auth=b.getAuth(app);await auth.authStateReady();await reconcilePush(auth.currentUser).catch(()=>{});b.onAuthStateChanged(auth,user=>{reconcilePush(user).catch(()=>{});});return {a,b,c,d,app,auth};})().catch(e=>{authContextPromise=undefined;throw e;});return authContextPromise;
 }
 function getOnlineClient(){
  if(!onlineAgeAllowed())return Promise.reject(Error('Confirme ton âge avant de jouer en ligne.'));
@@ -633,6 +694,7 @@ async function accountAuth(method){
  if(onlineBusy||onlineView)return;if(!onlineAgeAllowed()){showOnlineAgeGate(accountReturn.code,accountReturn.seat);return;}const email=$('accountEmail')?.value.trim()||'',password=$('accountPassword')?.value||'';setOnlineError('');lockOnline(true);
  try{const {b,auth}=await getAuthContext();const old=auth.currentUser;let result;
  if(method==='reset'){if(!email)throw Error('Entre ton courriel.');await b.sendPasswordResetEmail(auth,email);setOnlineError('Si ce compte existe, un courriel de réinitialisation sera envoyé.');return;}
+ if(old)await disablePushForAccount(auth);
  if(method==='guest'){if(old&&!old.isAnonymous)await b.signOut(auth);result=auth.currentUser?{user:auth.currentUser}:await b.signInAnonymously(auth);}
  else if(method==='email'){result=await b.signInWithEmailAndPassword(auth,email,password);}
  else if(method==='register'){result=old?.isAnonymous?await b.linkWithCredential(old,b.EmailAuthProvider.credential(email,password)):await b.createUserWithEmailAndPassword(auth,email,password);}
@@ -640,7 +702,7 @@ async function accountAuth(method){
  resetSocial();accountUser=result.user;onlineClientPromise=undefined;if(old?.uid!==accountUser.uid){writeLocal('tock-online-room-v23',null);onlineName='';}if(!accountUser.isAnonymous&&!onlineName)onlineName=String(accountUser.displayName||'').trim().slice(0,16);accountChoice=true;await loadPlayerProfile();const target=accountReturn;lockOnline(false);showOnlineSetup(target.code,target.seat);
  }catch(e){setOnlineError(authError(e));}finally{lockOnline(false);}
 }
-async function signOutAccount(){if(onlineBusy||onlineView)return;closeSafetyDialog();lockOnline(true);try{const {b,auth}=await getAuthContext();await b.signOut(auth);resetSocial();accountUser=null;rememberStatsAccount();playerProfile=null;profileWarning='';accountChoice=false;onlineClientPromise=undefined;onlineName='';writeLocal('tock-online-room-v23',null);lockOnline(false);showAccountChoice(accountReturn.code,accountReturn.seat);}catch(e){setOnlineError(authError(e));}finally{lockOnline(false);}}
+async function signOutAccount(){if(onlineBusy||onlineView)return;closeSafetyDialog();lockOnline(true);try{const {b,auth}=await getAuthContext();await disablePushForAccount(auth);await b.signOut(auth);resetSocial();accountUser=null;rememberStatsAccount();playerProfile=null;profileWarning='';accountChoice=false;onlineClientPromise=undefined;onlineName='';writeLocal('tock-online-room-v23',null);lockOnline(false);showAccountChoice(accountReturn.code,accountReturn.seat);}catch(e){setOnlineError(authError(e));}finally{lockOnline(false);}}
 function socialEligible(){return !!(accountUser&&!accountUser.isAnonymous&&playerProfile);}
 function resetSocial(){resetStatsScreen();resetNotifications();socialEpoch++;clearTimeout(socialTimer);socialTimer=null;socialCache=null;socialPresenceAt=0;socialBusy=false;socialInviteId=null;}
 function scheduleSocial(delay=20000){clearTimeout(socialTimer);if(socialEligible())socialTimer=setTimeout(socialTick,delay);}

@@ -35,6 +35,7 @@ function fixture(n=4){
   if(n==='firebase-admin/auth')return {getAuth:()=>({})};
   if(n==='./engine')return engine;
   if(n==='./continuity')return continuity;
+  if(n==='./push-events'||n==='./push-delivery')return require('../functions/'+n.slice(2));
   if(n==='node:crypto')return require(n);
   throw Error('Unexpected module '+n);
  },mod.exports,Clock,Buffer);
@@ -345,4 +346,16 @@ test('Online age declaration: missing or nonboolean confirmation denies ordinary
   }
  }
  assert.equal((await f.call('u1','get',{},'anonymous')).seat,1);
+});
+
+test('Push registration: permanent, private, bounded by account lock',async()=>{
+ const f=fixture();f.docs.set('profiles/u0',{nickname:'Joueur',avatar:'moon'});
+ const binding='a'.repeat(32),token='b'.repeat(40);
+ await f.call('u0','pushRegister',{binding,token,kinds:['turn']});
+ assert.equal(f.docs.get('profiles/u0').pushDevices.length,1);
+ assert.equal((await f.call('u0','profileGet')).profile.pushDevices,undefined);
+ await f.call('u0','pushRemove',{binding});assert.deepEqual(f.docs.get('profiles/u0').pushDevices,[]);
+ await reject(()=>f.call('u0','pushRegister',{binding,token,kinds:['unknown']}),'invalid-argument');
+ f.docs.set('accountDeletionLocks/u0',{state:'requested'});
+ await reject(()=>f.call('u0','pushRegister',{binding,token,kinds:['turn']}),'failed-precondition');
 });

@@ -1,7 +1,7 @@
 'use strict';
 // Cache only the public game shell. No account data or API responses.
 const PREFIX='tock-marceau-shell-';
-const CACHE=PREFIX+'v2';
+const CACHE=PREFIX+'v3';
 const ROOT=new URL(self.registration.scope);
 const INDEX=new URL('index.html',ROOT).href;
 const ASSETS=['manifest.webmanifest','icons/tock-192.png','icons/tock-512.png','icons/tock-180.png'].map(p=>new URL(p,ROOT).href);
@@ -32,3 +32,31 @@ self.addEventListener('fetch',event=>{
   event.respondWith((async()=>{try{return await fetch(req);}catch(_){return (await (await caches.open(CACHE)).match(url.href))||Response.error();}})());
  }
 });
+
+const PUSH_CACHE='tock-push-binding-v1';
+const PUSH_MESSAGES={test:'Ça marche ! Notification test reçue.',turn:'C’est à ton tour de jouer.',invite:'Tu as reçu une invitation.',ready:'Ta partie est prête à commencer.',joined:'Un joueur a rejoint ton salon.',abandoned:'Un joueur a quitté la partie.',finished:'Ta partie est terminée.'};
+let pushReady=false;
+self.addEventListener('notificationclick',event=>{
+ if(!event.notification.data?.tockPush)return;
+ event.stopImmediatePropagation();event.notification.close();
+ event.waitUntil((async()=>{const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});const win=windows.find(w=>w.url===ROOT.href||w.url===INDEX);if(win)await win.focus();else await self.clients.openWindow(ROOT.href);})());
+});
+self.addEventListener('message',event=>{if(event.data==='tock-push-probe')event.ports?.[0]?.postMessage(pushReady?'tock-push-ready':'unavailable');});
+try{
+ importScripts('https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js','https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging-compat.js');
+ firebase.initializeApp({
+  "apiKey": "AIzaSyBY1OpAxWUgtQpyGoKJX6UeDiZrd_r-Wmo",
+  "authDomain": "tock-marceau.firebaseapp.com",
+  "projectId": "tock-marceau",
+  "storageBucket": "tock-marceau.firebasestorage.app",
+  "messagingSenderId": "734374142471",
+  "appId": "1:734374142471:web:c776b52552703c775180a2"
+});
+ firebase.messaging().onBackgroundMessage(async payload=>{
+  const d=payload.data;if(!d||!Object.hasOwn(PUSH_MESSAGES,d.kind)||!/^[a-f0-9]{32}$/.test(d.binding||'')||!/^[a-f0-9]{64}$/.test(d.tag||''))return;
+  const cache=await caches.open(PUSH_CACHE),saved=await cache.match(new URL('push-binding',ROOT).href);
+  if(!saved||await saved.text()!==d.binding)return;
+  await self.registration.showNotification('Tock Marceau',{body:PUSH_MESSAGES[d.kind],icon:new URL('icons/tock-192.png',ROOT).href,tag:d.tag,data:{tockPush:true}});
+ });
+ pushReady=true;
+}catch(_){}

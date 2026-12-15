@@ -97,3 +97,6 @@ Références de travail :
 - Commission d'accès à l'information, collecte : https://www.cai.gouv.qc.ca/protection-renseignements-personnels/information-entreprises-privees/collecte-renseignements-personnels_entreprises
 - Consentement : https://www.cai.gouv.qc.ca/protection-renseignements-personnels/information-entreprises-privees/consentement-personnes-entreprises
 - Principaux changements Loi 25 : https://www.cai.gouv.qc.ca/protection-renseignements-personnels/sujets-et-domaines-dinteret/principaux-changements-loi-25
+
+### Notifications push (bêta 0.37.0)
+Si tu les actives, ton profil conserve un jeton Firebase, un identifiant aléatoire d'appareil, tes catégories et une échéance de 30 jours (maximum quatre appareils). Les jetons expirés ne sont plus utilisés et sont retirés lors de la prochaine modification des préférences. Firebase Cloud Messaging reçoit le jeton pour livrer des messages génériques sans nom ni code de salon. Désactivation et déconnexion retirent l'autorisation locale; suppression du profil retire ces données serveur. La livraison peut être retardée ou échouer.

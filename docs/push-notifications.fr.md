@@ -13,3 +13,6 @@ Le centre de notifications en jeu reste fonctionnel. Le planificateur pur `funct
 - Tant que ces validations manquent, garder le transport désactivé et ne pas annoncer la version 0.37.0 comme déployée.
 
 Documentation : https://firebase.google.com/docs/cloud-messaging/web/get-started et https://firebase.google.com/docs/cloud-messaging/web/receive-messages
+
+## Intégration bêta
+Clé VAPID publique intégrée. Réglages > Notifications push : activer, sélectionner les catégories, tester, désactiver. Le test FCM cible uniquement la liaison de l'appareil connecté. L'acceptation FCM n'est pas une preuve de réception. Jusqu'à quatre appareils par profil, expiration 30 jours; renouvellement manuel. Envoi après transaction, sans garantie de livraison et sans nouvelle collection. Déconnexion révoque la liaison locale; un échec de révocation serveur laisse une entrée expirante. Le transport ne doit pas faire échouer un coup validé. Tester les permissions et changements de compte sur appareils réels avant lancement. Déployer functions:room séparément.
