@@ -8,6 +8,7 @@ import job from '../functions/account-cleanup-job.js';
 import sessions from '../functions/account-session-revocation.js';
 import worker from '../functions/account-deletion-worker.js';
 import verification from '../functions/account-cleanup-verification.js';
+import review from '../functions/account-deletion-review.js';
 
 // Refuse all non-loopback endpoints and never use the live Tock project.
 const PROJECT='demo-tock-account-rules';
@@ -105,5 +106,43 @@ test('Auth emulator: worker refuses missing request and out-of-range page budget
  const render=()=>{throw Error('Unexpected room');};
  await assert.rejects(worker.processDeletionSlice(db,FieldPath.documentId(),auth,B,render,{enabled:true,maxPages:4}),/Invalid deletion worker options/);
  assert.deepEqual(await worker.processDeletionSlice(db,FieldPath.documentId(),auth,B,render,{enabled:true}),{processedPages:0,state:'not-requested',identityDeleted:false});
+ assert.equal((await auth.getUser(B)).disabled,false);
+});
+
+test('Auth emulator: review removes only empty statistics parent and reports unresolved retention',async()=>{
+ const uid='auth-review-fixture';
+ await auth.createUser({uid,email:email(uid),password});
+ const root=db.collection('playerStats').doc(uid);
+ await root.set({fixture:true});
+ await root.collection('games').doc('fixture').set({outcome:'win'});
+ const reportRef=db.collection('moderationReports').doc('review-fixture');
+ await reportRef.set({targetUid:uid,status:'pending'});
+ const signed=await signIn(uid);assert.equal(signed.ok,true);
+ const token=await auth.verifyIdToken(signed.data.idToken,true);
+ await lock.requestDeletionLock(db,{uid:token.uid,token},true);
+ const render=()=>{throw Error('Unexpected room');};
+ const run=()=>worker.processDeletionSlice(db,FieldPath.documentId(),auth,uid,render,{enabled:true});
+ const inspect=(enabled=true)=>review.prepareDeletionReview(db,FieldPath.documentId(),auth,uid,{enabled});
+ await assert.rejects(inspect(),/Completed inventory and confirmed session revocation required/);
+ let result;
+ for(let i=0;i<10;i++){result=await run();if(result.state==='review')break;}
+ assert.equal(result.state,'review');
+ await assert.rejects(inspect(false),/Deletion review disabled/);
+ assert.equal((await root.get()).exists,true);
+ const report=await inspect();
+ assert.equal(report.statistics.deleted,true);
+ assert.equal((await root.get()).exists,false);
+ assert.equal((await reportRef.get()).exists,true);
+ assert.equal(report.verification.remainingOwn,0);
+ assert.equal(report.verification.moderationReports,1);
+ assert.equal(report.verification.knownRecordsClear,false);
+ assert.ok(report.blockers.includes('moderation-retention'));
+ assert.ok(report.blockers.includes('manual-retention-and-history-review'));
+ assert.equal(report.authDeletionAuthorized,false);
+ assert.equal((await auth.getUser(uid)).disabled,true);
+ assert.equal((await auth.getUser(B)).disabled,false);
+});
+test('Auth emulator: review refuses unrequested identity and keeps other account intact',async()=>{
+ await assert.rejects(review.prepareDeletionReview(db,FieldPath.documentId(),auth,B,{enabled:true}),/Completed inventory and confirmed session revocation required/);
  assert.equal((await auth.getUser(B)).disabled,false);
 });
