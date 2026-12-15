@@ -43,7 +43,12 @@ test('Joker: pas de capture spéciale au-delà de 15',()=>lacks(board(T(0,3),T(4
 test('Valet: +11 ou échange, refuge cible protégé',()=>{const b=board(T(0,5),T(4,29),T(5,26));has(b,'V',a=>a.type==='move'&&moved(a,0,'track',16));has(b,'V',a=>a.type==='échange'&&moved(a,0,'track',29)&&moved(a,4,'track',5));lacks(b,'V',a=>a.type==='échange'&&a.src.includes(5));});
 test('Valet: cible au départ, refuge, milieu ou ciel interdite',()=>lacks(board(T(0,5),T(4,18),T(5,26),C(6),H(7,0)),'V',a=>a.type==='échange'));
 test('Valet: échange depuis son refuge ou le milieu selon les règles affichées',()=>{for(const q of [T(0,8),C(0)])has(board(q,T(4,29)),'V',a=>a.type==='échange'&&moved(a,0,'track',29));});
-test('Valet: échange obligatoire si +11 impose un tour supplémentaire',()=>{const a=acts(board(T(0,69),T(4,29)),'V');assert.ok(a.length>0&&a.every(x=>x.type==='échange'));});
+test('Valet: échange ou dépassement au choix, sans défausse',()=>{const b=board(T(0,69),T(4,29));has(b,'V',a=>a.type==='move'&&moved(a,0,'track',8));has(b,'V',a=>a.type==='échange');lacks(b,'V',a=>!a.src.length);});
+test('Ciel: entrée et dépassement simultanément légaux',()=>{const b=board(T(0,70));has(b,'2',a=>moved(a,0,'home',0));has(b,'2',a=>moved(a,0,'track',0));lacks(b,'2',a=>!a.src.length);});
+test('Ciel: dépassement ou défausse si aucun autre coup',()=>{const b=board(T(0,70));has(b,'6',a=>moved(a,0,'track',4));has(b,'6',a=>a.type==='défausse');lacks(board(T(0,70),T(1,10)),'6',a=>!a.src.length);});
+test('Ciel: propre départ occupé bloque le dépassement mais pas l’entrée',()=>{const b=board(T(0,70),T(1,0));has(b,'2',a=>moved(a,0,'home',0));for(const r of ['2','6','V','JOKER'])lacks(b,r,a=>a.src.includes(0)&&a.b[0].zone==='track'&&a.b[0].pos<15);});
+test('Valet: échange obligatoire quand aucune avance légale',()=>{const c=board(C(0),T(4,29));assert.ok(acts(c,'V').every(a=>a.type==='échange'));});
+test('Valet: seul dépassement ou défausse',()=>{const b=board(T(0,69));has(b,'V',a=>moved(a,0,'track',8));has(b,'V',a=>a.type==='défausse');});
 test('Valet: entrée au ciel avec +11',()=>has(board(T(0,61)),'V',a=>moved(a,0,'home',0)));
 test('Ciel: entrée exacte, pas de franchissement ni dépassement',()=>{has(board(T(0,70)),'2',a=>moved(a,0,'home',0));lacks(board(T(0,70),H(1,0)),'3',a=>moved(a,0,'home',1));lacks(board(H(0,2)),'2',a=>a.src.includes(0));});
 test('7: partage exact 2+5 avec entrée au ciel',()=>has(board(T(0,70),T(1,5)),'7',a=>a.type==='7 partagé'&&a.steps.reduce((x,y)=>x+y,0)===7&&moved(a,0,'home',0)&&moved(a,1,'track',10)));
