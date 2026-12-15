@@ -19,3 +19,6 @@ Clé VAPID publique intégrée. Réglages > Notifications push : activer, sélec
 
 ## 0.37.1 — diagnostic
 Le test local valide l’affichage sans envoi FCM. Le test réseau indique un motif d’échec borné, sans jeton ni identifiant. L’écoute au premier plan est rétablie après reconnexion et avant un test; le service worker en attente peut être activé depuis les réglages. La réception réelle reste à confirmer.
+
+## 0.37.3 — notifications discrètes
+Lorsque Tock est visible, les messages FCM actualisent le centre interne, sans alerte système; le test Firebase confirme la réception dans les réglages. Le test local explicitement demandé affiche toujours une bannière. Le service worker vérifie aussi la visibilité avant affichage. Le centre interne conserve à l’écran au maximum cinq éléments, du plus récent au plus ancien selon les dates disponibles (à défaut, première observation locale). Invitations et parties restent accessibles dans leurs menus respectifs. Le compteur et « tout marquer comme lu » concernent les cinq éléments visibles. Aucun changement serveur.

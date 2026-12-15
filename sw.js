@@ -1,7 +1,7 @@
 'use strict';
 // Cache only the public game shell. No account data or API responses.
 const PREFIX='tock-marceau-shell-';
-const CACHE=PREFIX+'v4';
+const CACHE=PREFIX+'v5';
 const ROOT=new URL(self.registration.scope);
 const INDEX=new URL('index.html',ROOT).href;
 const ASSETS=['manifest.webmanifest','icons/tock-192.png','icons/tock-512.png','icons/tock-180.png'].map(p=>new URL(p,ROOT).href);
@@ -36,6 +36,13 @@ self.addEventListener('fetch',event=>{
 const PUSH_CACHE='tock-push-binding-v1';
 const PUSH_MESSAGES={test:'Ça marche ! Notification test reçue.',turn:'C’est à ton tour de jouer.',invite:'Tu as reçu une invitation.',ready:'Ta partie est prête à commencer.',joined:'Un joueur a rejoint ton salon.',abandoned:'Un joueur a quitté la partie.',finished:'Ta partie est terminée.'};
 let pushReady=false;
+async function gameVisible(){
+ const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+ return windows.some(w=>{
+  if(w.visibilityState!=='visible')return false;
+  try{const u=new URL(w.url);return u.origin===ROOT.origin&&u.pathname.startsWith(ROOT.pathname);}catch(_){return false;}
+ });
+}
 self.addEventListener('notificationclick',event=>{
  if(!event.notification.data?.tockPush)return;
  event.stopImmediatePropagation();event.notification.close();
@@ -56,6 +63,7 @@ try{
   const d=payload.data;if(!d||!Object.hasOwn(PUSH_MESSAGES,d.kind)||!/^[a-f0-9]{32}$/.test(d.binding||'')||!/^[a-f0-9]{64}$/.test(d.tag||''))return;
   const cache=await caches.open(PUSH_CACHE),saved=await cache.match(new URL('push-binding',ROOT).href);
   if(!saved||await saved.text()!==d.binding)return;
+  if(await gameVisible())return;
   await self.registration.showNotification('Tock Marceau',{body:PUSH_MESSAGES[d.kind],icon:new URL('icons/tock-192.png',ROOT).href,tag:d.tag,data:{tockPush:true}});
  });
  pushReady=true;
