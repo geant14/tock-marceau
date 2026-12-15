@@ -14,6 +14,13 @@ async function guardAccountWrites(tx,uids){
  try{await assertAccountsWritable(tx,db,uids);}
  catch(e){if(e.code==='failed-precondition')fail('failed-precondition','Ce compte est indisponible pour cette opération.');throw e;}
 }
+// Include historical structured identities that a full room rewrite could preserve.
+function roomWriteAccounts(r,uid){
+ const list=x=>Array.isArray(x)?x:[];
+ return [...new Set([uid,r.host,...r.seats.map(s=>s.uid),...list(r.statSeats).map(s=>s?.uid),
+  ...list(r.rematchVotes),...list(r.continuity?.seen).map(s=>s?.uid),
+  ...list(r.continuity?.vote?.yes)].filter(x=>x!==null&&x!==undefined))];
+}
 const name=x=>{const n=typeof x==='string'?x.normalize('NFC').trim().replace(/ +/g,' '):'';if(!n)return 'Joueur';if(!validNick(n))fail('invalid-argument','Choisis un nom de 2 à 16 caractères, sans caractères spéciaux.');return n;};
 const avatars=['comet','crown','shield','bolt','star','moon','clover','diamond'];
 const validNick=x=>typeof x==='string'&&x.length>=2&&x.length<=16&&/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} _'’\-]*$/u.test(x);
@@ -39,7 +46,7 @@ const blockEntries=data=>Array.isArray(data?.entries)?data.entries.filter(e=>typ
 async function safetyList(uid){const entries=blockEntries((await blocksRef(uid).get()).data());return {blocks:entries.map(e=>({id:digest(e.uid),name:e.name,at:e.at}))};}
 async function safetyUnblock(uid,d){
  if(typeof d.id!=='string'||!/^[a-f0-9]{64}$/.test(d.id))fail('invalid-argument','Blocage invalide.');
- await db.runTransaction(async tx=>{const ref=blocksRef(uid),entries=blockEntries((await tx.get(ref)).data());tx.set(ref,{entries:entries.filter(e=>digest(e.uid)!==d.id)});});return {ok:true};
+ await db.runTransaction(async tx=>{await guardAccountWrites(tx,[uid]);const ref=blocksRef(uid),entries=blockEntries((await tx.get(ref)).data());tx.set(ref,{entries:entries.filter(e=>digest(e.uid)!==d.id)});});return {ok:true};
 }
 async function roomSafety(tx,r,p,uid,d){
  if(p<0)fail('permission-denied','Invitation nécessaire');
@@ -47,6 +54,7 @@ async function roomSafety(tx,r,p,uid,d){
  const target=r.seats[d.targetSeat];if(!target?.uid||target.kind==='bot'||target.uid===uid)fail('failed-precondition','Joueur indisponible.');
  if(d.targetRef!==seatRef(r,target)||d.matchNo!==matchNumber(r))fail('aborted','La place ou la partie a changé. Réessaie.');
  const now=Date.now(),targetUid=target.uid;
+ await guardAccountWrites(tx,[uid,targetUid]);
  if(d.op==='roomReport'){
   if(typeof d.reason!=='string'||!reportReasons.has(d.reason))fail('invalid-argument','Motif invalide.');
   const ref=db.collection('moderationReports').doc(digest(JSON.stringify([r.code,matchNumber(r),uid,targetUid]))),quota=db.collection('moderationRate').doc(uid);
@@ -79,6 +87,7 @@ async function moderationAction(req,permanent,d){
  }
  if(!validId(d.id)||!['reviewed','dismissed'].includes(d.status)||typeof d.note!=='string'||d.note.length>500||!d.note.trim())fail('invalid-argument','Décision ou note invalide.');
  await db.runTransaction(async tx=>{
+  await guardAccountWrites(tx,[req.auth.uid]);
   const ref=reports.doc(d.id),snap=await tx.get(ref);
   if(!snap.exists)fail('not-found','Signalement introuvable.');
   if(snap.data().status!=='pending')fail('failed-precondition','Ce signalement a déjà été traité.');
@@ -235,12 +244,16 @@ if(d.op==='list'){
 }
 const playerProfile=permanent&&['create','join'].includes(d.op)?cleanProfile((await db.collection('profiles').doc(uid).get()).data()):null;
 if(d.op==='create'){const kinds=d.kinds;if(!Array.isArray(kinds)||kinds.length!==4||kinds.filter(x=>x==='host').length!==1||kinds.filter(x=>x==='guest').length<1||kinds.some(x=>!['host','guest','bot'].includes(x)))fail('invalid-argument','Configuration invalide');
-for(let attempt=0;attempt<5;attempt++){const code=codeNew(),ref=db.collection('rooms').doc(code);const result=await db.runTransaction(async tx=>{if((await tx.get(ref)).exists)return null;const r={difficulty:['easy','normal','hard'].includes(d.difficulty)?d.difficulty:'normal',code,host:uid,rev:0,seats:kinds.map((kind,p)=>({kind,uid:kind==='host'?uid:null,name:kind==='host'?(playerProfile?.nickname||name(d.name)):kind==='bot'?'IA '+names[p]:'',avatar:kind==='host'?playerProfile?.avatar||null:null,permanent:kind==='host'&&permanent})),game:null};publish(tx,ref,r);return view(r,uid);});if(result)return result;}fail('resource-exhausted','Réessaie');}
+for(let attempt=0;attempt<5;attempt++){const code=codeNew(),ref=db.collection('rooms').doc(code);const result=await db.runTransaction(async tx=>{await guardAccountWrites(tx,[uid]);if((await tx.get(ref)).exists)return null;const r={difficulty:['easy','normal','hard'].includes(d.difficulty)?d.difficulty:'normal',code,host:uid,rev:0,seats:kinds.map((kind,p)=>({kind,uid:kind==='host'?uid:null,name:kind==='host'?(playerProfile?.nickname||name(d.name)):kind==='bot'?'IA '+names[p]:'',avatar:kind==='host'?playerProfile?.avatar||null:null,permanent:kind==='host'&&permanent})),game:null};publish(tx,ref,r);return view(r,uid);});if(result)return result;}fail('resource-exhausted','Réessaie');}
 const code=String(d.code||'').toUpperCase();if(!/^[A-HJ-NP-Z2-9]{8}$/.test(code))fail('invalid-argument','Code invalide');
 const ref=db.collection('rooms').doc(code);
 return db.runTransaction(async tx=>{const snap=await tx.get(ref);if(!snap.exists)fail('not-found','Salon introuvable');const r=JSON.parse(snap.data().json);let p=r.seats.findIndex(s=>s.uid===uid);
 if(d.op==='roomReport'||d.op==='roomBlock')return roomSafety(tx,r,p,uid,d);
 if(r.closed){if(p>=0&&d.op==='get')return view(r,uid);fail('failed-precondition','Ce salon est fermé');}
+// A room rewrite can recreate views, identity references or statistics for other
+// seats. Freeze writes until the deletion worker transaction detaches the locked
+// account. Read-only get remains available; direct view access needs rules review.
+if(d.op!=='get'&&(p>=0||d.op==='join'||d.op==='claim'))await guardAccountWrites(tx,roomWriteAccounts(r,uid));
 // Presence is server-timed and never advances the game revision or fans out views.
 if(d.op==='roomPulse'){
  if(p<0)fail('permission-denied','Invitation nécessaire');
