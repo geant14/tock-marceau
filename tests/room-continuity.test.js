@@ -39,7 +39,7 @@ function fixture(n=4){
   throw Error('Unexpected module '+n);
  },mod.exports,Clock,Buffer);
  const state=()=>JSON.parse(docs.get(roomKey).json);
- const call=(uid,op,extra={})=>mod.exports.room({auth:uid?{uid,token:{firebase:{sign_in_provider:'password'}}}:null,data:{op,code,rev:state().rev,matchNo:state().matchNo,...extra}});
+ const call=(uid,op,extra={},provider='password')=>mod.exports.room({auth:uid?{uid,token:{firebase:{sign_in_provider:provider}}}:null,data:{op,code,rev:state().rev,matchNo:state().matchNo,...extra}});
  const change=fn=>{const x=state();fn(x);docs.set(roomKey,{...docs.get(roomKey),json:JSON.stringify(x)});};
  return {call,state,docs,change,advance:ms=>{now+=ms;}};
 }
@@ -304,4 +304,35 @@ test('Account lock: locked block owner cannot rewrite personal blocks',async()=>
  assert.deepEqual(f.docs.get(key),before);
  f.docs.delete('accountDeletionLocks/u0');
  await f.call('u0','safetyUnblock',{id});assert.deepEqual(f.docs.get(key).entries,[]);
+});
+
+test('Account lock: all ordinary reads are denied for a locked caller',async()=>{
+ const f=fixture();
+ f.docs.set('profiles/u0',{nickname:'Fixture',avatar:'star'});
+ const normal=await f.call('u0','profileGet');assert.equal(normal.profile.nickname,'Fixture');
+ for(const state of [{state:'requested'},{state:'processing'},{state:'review'},{state:'completed'},{}]){
+  f.docs.set('accountDeletionLocks/u0',state);
+  const before=structuredClone([...f.docs]);
+  for(const op of ['get','list','notifications','profileGet','statsGet','socialList','safetyList','moderationList'])
+   await reject(()=>f.call('u0',op),'failed-precondition');
+  assert.deepEqual([...f.docs],before);
+ }
+});
+test('Account lock: guest sessions are blocked too, not only permanent accounts',async()=>{
+ const f=fixture();const before=await f.call('u1','get',{},'anonymous');
+ assert.equal(before.seat,1);
+ f.docs.set('accountDeletionLocks/u1',{state:'requested'});
+ for(const op of ['get','roomPulse','list','notifications'])
+  await reject(()=>f.call('u1',op,{},'anonymous'),'failed-precondition');
+});
+test('Account lock: unrelated caller retains ordinary read access',async()=>{
+ const f=fixture();
+ f.docs.set('accountDeletionLocks/u0',{state:'processing'});
+ f.docs.set('profiles/u2',{nickname:'Other',avatar:'star'});
+ assert.equal((await f.call('u2','get')).seat,2);
+ assert.equal((await f.call('u2','profileGet')).profile.nickname,'Other');
+ await reject(()=>f.call('u0','get'),'failed-precondition');
+});
+test('Account lock: unauthenticated caller remains rejected',async()=>{
+ const f=fixture();await reject(()=>f.call(null,'get'),'unauthenticated');
 });
