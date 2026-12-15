@@ -221,3 +221,48 @@ test('Auth emulator: finalization requires approval and rechecks data before del
  assert.equal((await auth.getUser(B)).disabled,false);
  assert.deepEqual(await run(),expected);
 });
+
+async function prepareInterruptedFixture(uid){
+ const operator='auth-operator-fixture';
+ await auth.createUser({uid,email:email(uid),password});
+ const signed=await signIn(uid);assert.equal(signed.ok,true);
+ const token=await auth.verifyIdToken(signed.data.idToken,true);
+ await lock.requestDeletionLock(db,{uid:token.uid,token},true);
+ const render=()=>{throw Error('Unexpected room');};
+ let result;
+ for(let i=0;i<10;i++){
+  result=await worker.processDeletionSlice(db,FieldPath.documentId(),auth,uid,render,{enabled:true});
+  if(result.state==='review')break;
+ }
+ assert.equal(result.state,'review');
+ const login=await signIn(operator);assert.equal(login.ok,true);
+ const opToken=await auth.verifyIdToken(login.data.idToken,true);
+ await approval.recordDeletionReviewApproval(db,FieldPath.documentId(),auth,{uid:operator,token:opToken},uid,
+  {historyReviewed:true,retentionReviewed:true,providerCopiesReviewed:true,inventoryFlagsReviewed:true},{enabled:true,policyVersion:'fixture-v1'});
+ const ref=db.collection(lock.COLLECTION).doc(uid);
+ // Simulate the durable marker left by an interrupted emulator finalizer.
+ await ref.update({state:'finalizing-emulator',finalizingAt:new Date()});
+ return ref;
+}
+test('Auth emulator: interrupted finalization with existing identity requires review and never repeats deletion',async()=>{
+ const uid='auth-finalize-fixture-interrupted-present';
+ const ref=await prepareInterruptedFixture(uid);
+ await assert.rejects(finalizeFixtureIdentity(app,uid,{enabled:true}),/Interrupted fixture identity still exists/);
+ assert.equal((await auth.getUser(uid)).disabled,true);
+ const saved=(await ref.get()).data();
+ assert.equal(saved.state,'finalizing-emulator');
+ assert.equal(saved.identityDeleted,undefined);
+});
+test('Auth emulator: interrupted finalization recovers after verified absence and retains lock',async()=>{
+ const uid='auth-finalize-fixture-interrupted-absent';
+ const ref=await prepareInterruptedFixture(uid);
+ // Simulate the Auth operation succeeding immediately before interruption.
+ await auth.deleteUser(uid);
+ const expected={identityDeleted:true,fullErasureVerified:false,lockRetained:true};
+ assert.deepEqual(await finalizeFixtureIdentity(app,uid,{enabled:true}),expected);
+ const saved=(await ref.get()).data();
+ assert.equal(saved.state,'completed-emulator');assert.equal(saved.identityDeleted,true);
+ await assert.rejects(auth.getUser(uid),e=>e.code==='auth/user-not-found');
+ assert.deepEqual(await finalizeFixtureIdentity(app,uid,{enabled:true}),expected);
+ assert.equal((await auth.getUser(B)).disabled,false);
+});
