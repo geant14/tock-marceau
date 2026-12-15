@@ -4,11 +4,15 @@ on:
     paths:
       - 'docs/firestore-account-lock.rules'
       - 'tests/firestore-account-lock.mjs'
+      - 'tests/account-cleanup-emulator.mjs'
+      - 'functions/**'
       - '.github/workflows/firestore-rules-tests.yml'
   pull_request:
     paths:
       - 'docs/firestore-account-lock.rules'
       - 'tests/firestore-account-lock.mjs'
+      - 'tests/account-cleanup-emulator.mjs'
+      - 'functions/**'
       - '.github/workflows/firestore-rules-tests.yml'
   workflow_dispatch:
 permissions:
@@ -31,7 +35,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Installer les dépendances de test
-        run: npm install --no-save --package-lock=false --no-audit --no-fund firebase@11 @firebase/rules-unit-testing@4 firebase-tools@14
+        run: npm install --no-save --package-lock=false --no-audit --no-fund firebase@11 @firebase/rules-unit-testing@4 firebase-tools@14 firebase-admin@13
       - name: Configurer uniquement Firestore local
         run: |
           cat > firebase.emulator-test.json <<'EOF'
@@ -52,3 +56,11 @@ jobs:
             --config firebase.emulator-test.json \
             --non-interactive \
             "node --test tests/firestore-account-lock.mjs"
+      - name: Vérifier le nettoyage avec le SDK Admin dans le projet fictif
+        run: |
+          ./node_modules/.bin/firebase emulators:exec \
+            --only firestore \
+            --project demo-tock-account-rules \
+            --config firebase.emulator-test.json \
+            --non-interactive \
+            "node --test tests/account-cleanup-emulator.mjs"
