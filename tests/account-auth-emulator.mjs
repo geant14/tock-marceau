@@ -10,6 +10,7 @@ import worker from '../functions/account-deletion-worker.js';
 import verification from '../functions/account-cleanup-verification.js';
 import review from '../functions/account-deletion-review.js';
 import approval from '../functions/account-deletion-approval.js';
+import {finalizeFixtureIdentity} from './support/account-finalization-emulator.mjs';
 
 // Refuse all non-loopback endpoints and never use the live Tock project.
 const PROJECT='demo-tock-account-rules';
@@ -187,4 +188,36 @@ test('Auth emulator: independent operator can record review only after structure
  assert.equal((await auth.getUser(uid)).disabled,true);
  assert.equal((await auth.getUser(operator)).disabled,false);
  await assert.rejects(run(),/already recorded/);
+});
+
+test('Auth emulator: finalization requires approval and rechecks data before deleting only disposable identity',async()=>{
+ const uid='auth-finalize-fixture-one',operator='auth-operator-fixture';
+ await auth.createUser({uid,email:email(uid),password});
+ const signed=await signIn(uid);assert.equal(signed.ok,true);
+ const token=await auth.verifyIdToken(signed.data.idToken,true);
+ await lock.requestDeletionLock(db,{uid:token.uid,token},true);
+ const render=()=>{throw Error('Unexpected room');};
+ let result;
+ for(let i=0;i<10;i++){result=await worker.processDeletionSlice(db,FieldPath.documentId(),auth,uid,render,{enabled:true});if(result.state==='review')break;}
+ assert.equal(result.state,'review');
+ const run=()=>finalizeFixtureIdentity(app,uid,{enabled:true});
+ await assert.rejects(run(),/Fixture review approval required/);
+ await assert.rejects(finalizeFixtureIdentity(app,uid),/finalization disabled/);
+ await assert.rejects(finalizeFixtureIdentity(app,B,{enabled:true}),/Disposable emulator identity required/);
+ const login=await signIn(operator);assert.equal(login.ok,true);
+ const opToken=await auth.verifyIdToken(login.data.idToken,true);
+ await approval.recordDeletionReviewApproval(db,FieldPath.documentId(),auth,{uid:operator,token:opToken},uid,
+  {historyReviewed:true,retentionReviewed:true,providerCopiesReviewed:true,inventoryFlagsReviewed:true},{enabled:true,policyVersion:'fixture-v1'});
+ const residual=db.collection('profiles').doc(uid);
+ await residual.set({nickname:'Late fixture'});
+ await assert.rejects(run(),/Unresolved structured records/);
+ assert.equal((await auth.getUser(uid)).disabled,true);
+ await residual.delete();
+ const expected={identityDeleted:true,fullErasureVerified:false,lockRetained:true};
+ assert.deepEqual(await run(),expected);
+ await assert.rejects(auth.getUser(uid),e=>e.code==='auth/user-not-found');
+ const saved=(await db.collection(lock.COLLECTION).doc(uid).get()).data();
+ assert.equal(saved.state,'completed-emulator');assert.equal(saved.identityDeleted,true);
+ assert.equal((await auth.getUser(B)).disabled,false);
+ assert.deepEqual(await run(),expected);
 });
