@@ -124,7 +124,7 @@ async function checkRoomCompatibility(tx,ids){
  }
 }
 async function ensureFriendCode(uid){
- for(let n=0;n<5;n++){const candidate=friendCode();const result=await db.runTransaction(async tx=>{const ref=profileRef(uid),p=(await tx.get(ref)).data();if(!cleanProfile(p))fail('failed-precondition','Crée ton profil avant d’ajouter des amis.');if(friendPattern.test(p.friendCode||''))return p.friendCode;const c=codeRef(candidate);if((await tx.get(c)).exists)return null;tx.set(c,{uid});tx.set(ref,{friendCode:candidate},{merge:true});return candidate;});if(result)return result;}
+ for(let n=0;n<5;n++){const candidate=friendCode();const result=await db.runTransaction(async tx=>{await guardAccountWrites(tx,[uid]);const ref=profileRef(uid),p=(await tx.get(ref)).data();if(!cleanProfile(p))fail('failed-precondition','Crée ton profil avant d’ajouter des amis.');if(friendPattern.test(p.friendCode||''))return p.friendCode;const c=codeRef(candidate);if((await tx.get(c)).exists)return null;tx.set(c,{uid});tx.set(ref,{friendCode:candidate},{merge:true});return candidate;});if(result)return result;}
  fail('resource-exhausted','Réessaie dans un instant.');
 }
 async function socialAction(uid,d){
@@ -132,20 +132,22 @@ async function socialAction(uid,d){
  if(op==='presence'){
   let playing=false;
   if(typeof d.code==='string'&&/^[A-HJ-NP-Z2-9]{8}$/.test(d.code)){const snap=await db.collection('rooms').doc(d.code).get();if(snap.exists){const r=JSON.parse(snap.data().json);playing=!r.closed&&!!r.game&&r.game.win===null&&r.seats.some(s=>s.uid===uid);}}
-  await presenceRef(uid).set({at:Date.now(),playing});return {ok:true};
+  await db.runTransaction(async tx=>{await guardAccountWrites(tx,[uid]);tx.set(presenceRef(uid),{at:Date.now(),playing});});return {ok:true};
  }
  if(op==='socialList'){
   const own=socialData((await ownRef.get()).data()),ids=[...new Set(own.edges.map(e=>e.uid))];const profiles=ids.length?await db.getAll(...ids.map(profileRef)):[];const accepted=own.edges.filter(e=>e.state==='friend').map(e=>e.uid);const pres=accepted.length?await db.getAll(...accepted.map(presenceRef)):[];const byId=new Map(profiles.map(p=>[p.id,p.data()])),byPresence=new Map(pres.map(p=>[p.id,p.data()]));
   const people=own.edges.map(e=>{const p=byId.get(e.uid),pr=byPresence.get(e.uid),live=pr&&Date.now()-pr.at<150000;return {code:e.code,state:e.state,nickname:cleanProfile(p)?.nickname||'Joueur',avatar:cleanProfile(p)?.avatar||null,status:e.state==='friend'?(live?(pr.playing?'playing':'online'):'offline'):null};});
   return {code:ownCode,people,invites:own.invites.filter(i=>own.edges.some(e=>e.uid===i.from&&e.state==='friend')).map(i=>({id:i.id,code:i.code,seat:i.seat,fromCode:i.fromCode,nickname:cleanProfile(byId.get(i.from))?.nickname||'Joueur',expires:i.expires}))};
  }
- if(op==='inviteDismiss'){if(typeof d.id!=='string'||d.id.length>80)fail('invalid-argument','Invitation invalide');await db.runTransaction(async tx=>{const own=socialData((await tx.get(ownRef)).data());own.invites=own.invites.filter(i=>i.id!==d.id);tx.set(ownRef,own);});return {ok:true};}
+ if(op==='inviteDismiss'){if(typeof d.id!=='string'||d.id.length>80)fail('invalid-argument','Invitation invalide');await db.runTransaction(async tx=>{await guardAccountWrites(tx,[uid]);const own=socialData((await tx.get(ownRef)).data());own.invites=own.invites.filter(i=>i.id!==d.id);tx.set(ownRef,own);});return {ok:true};}
  const code=String(d.friendCode||'').trim().toUpperCase();if(!friendPattern.test(code)||code===ownCode)fail('invalid-argument','Code d’ami invalide.');
  const target=(await codeRef(code).get()).data()?.uid;if(!target||target===uid)fail('not-found','Joueur introuvable.');
  const otherRef=socialRef(target);
  return db.runTransaction(async tx=>{
-  const [a,b,p]=await Promise.all([tx.get(ownRef),tx.get(otherRef),tx.get(profileRef(target))]);const own=socialData(a.data()),other=socialData(b.data());
-  if(!cleanProfile(p.data()))fail('not-found','Joueur introuvable.');
+  await guardAccountWrites(tx,[uid,target]);
+  const [a,b,p,c,owner]=await Promise.all([tx.get(ownRef),tx.get(otherRef),tx.get(profileRef(target)),tx.get(codeRef(code)),tx.get(profileRef(uid))]);const own=socialData(a.data()),other=socialData(b.data());
+  if(!cleanProfile(p.data())||c.data()?.uid!==target||p.data()?.friendCode!==code)fail('not-found','Joueur introuvable.');
+  if(!cleanProfile(owner.data())||owner.data()?.friendCode!==ownCode)fail('failed-precondition','Profil indisponible.');
   const e=own.edges.find(e=>e.uid===target),f=other.edges.find(e=>e.uid===uid);
   const put=(x,id,c,state)=>{x.edges=x.edges.filter(z=>z.uid!==id);if(state){if(x.edges.length>=60)fail('resource-exhausted','Liste d’amis pleine.');x.edges.push({uid:id,code:c,state});}};
   const clearInvites=()=>{own.invites=own.invites.filter(i=>i.from!==target);other.invites=other.invites.filter(i=>i.from!==uid);};
