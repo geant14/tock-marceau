@@ -9,7 +9,7 @@ function isolated(app,uid){
   throw Error('Disposable emulator identity required');
  for(const name of ['FIRESTORE_EMULATOR_HOST','FIREBASE_AUTH_EMULATOR_HOST']){
   const host=process.env[name];
-  if(!/^127\\.0\\.0\\.1:[0-9]{1,5}$/.test(host||'')||Number(host.split(':')[1])<1||Number(host.split(':')[1])>65535)
+  if(!/^127\.0\.0\.1:[0-9]{1,5}$/.test(host||'')||Number(host.split(':')[1])<1||Number(host.split(':')[1])>65535)
    throw Error('Local emulator required');
  }
 }
@@ -25,6 +25,22 @@ export async function finalizeFixtureIdentity(app,uid,{enabled=false}={}){
  const before=await ref.get(),state=before.data(),a=state?.reviewApproval;
  if(state?.state==='completed-emulator'){
   if(!await absent(auth,uid))throw Error('Completed fixture identity unexpectedly exists');
+  return {identityDeleted:true,fullErasureVerified:false,lockRetained:true};
+ }
+ // Recover only when the previous delete already succeeded. If the identity
+ // still exists, stop for a fresh operator review; never repeat deletion here.
+ if(state?.state==='finalizing-emulator'){
+  if(state.sessionsRevoked!==true||a?.version!==1||a.policyVersion!=='fixture-v1'||
+   !checks.every(k=>a.attestation?.[k]===true)||!state.finalizingAt||
+   typeof before.updateTime?.isEqual!=='function')
+   throw Error('Invalid interrupted fixture state');
+  if(!await absent(auth,uid))throw Error('Interrupted fixture identity still exists; review required');
+  await db.runTransaction(async tx=>{
+   const current=await tx.get(ref);
+   if(!current.updateTime||!before.updateTime.isEqual(current.updateTime))
+    throw Error('Fixture finalization changed');
+   tx.update(ref,{state:'completed-emulator',identityDeleted:true,identityDeletedAt:new Date()});
+  });
   return {identityDeleted:true,fullErasureVerified:false,lockRetained:true};
  }
  if(state?.state!=='review'||a?.version!==1||a.policyVersion!=='fixture-v1'||
@@ -45,8 +61,8 @@ export async function finalizeFixtureIdentity(app,uid,{enabled=false}={}){
    throw Error('Fixture review changed');
   tx.update(ref,{state:'finalizing-emulator',finalizingAt:new Date()});
  });
- // No production path or automatic retry. An interruption leaves the lock
- // in finalizing-emulator for investigation. Never silently unlock it.
+ // No production path or automatic repeat deletion. An interruption leaves
+ // the lock in finalizing-emulator until absence is verified.
  isolated(app,uid);
  await auth.deleteUser(uid);
  if(!await absent(auth,uid))throw Error('Fixture identity still exists');
