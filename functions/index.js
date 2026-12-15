@@ -200,6 +200,11 @@ function validateRequest(uid,d){
 
 exports.room=onCall({region:'northamerica-northeast1',minInstances:0,maxInstances:2},async req=>{
 const uid=req.auth?.uid;if(!uid)fail('unauthenticated','Connexion nécessaire');const d=req.data;validateRequest(uid,d);
+// Stop ordinary callable access for locked accounts, including already issued
+// ID tokens. This preflight does not replace the transaction-scoped write guards.
+const {COLLECTION:deletionLocks}=require('./account-deletion-lock');
+if((await db.collection(deletionLocks).doc(uid).get()).exists)
+ fail('failed-precondition','Ce compte est indisponible pour cette opération.');
 const permanent=!!req.auth.token?.firebase?.sign_in_provider&&req.auth.token.firebase.sign_in_provider!=='anonymous';
 if(['moderationList','moderationReview'].includes(d.op))return moderationAction(req,permanent,d);
 if(['socialList','presence','friendRequest','friendAccept','friendRemove','friendBlock','friendUnblock','friendInvite','inviteDismiss'].includes(d.op)){if(!permanent)fail('permission-denied','Connecte-toi avec un compte permanent.');return socialAction(uid,d);}
@@ -252,7 +257,7 @@ if(d.op==='roomReport'||d.op==='roomBlock')return roomSafety(tx,r,p,uid,d);
 if(r.closed){if(p>=0&&d.op==='get')return view(r,uid);fail('failed-precondition','Ce salon est fermé');}
 // A room rewrite can recreate views, identity references or statistics for other
 // seats. Freeze writes until the deletion worker transaction detaches the locked
-// account. Read-only get remains available; direct view access needs rules review.
+// account. Read-only get remains available only to an unlocked caller.
 if(d.op!=='get'&&(p>=0||d.op==='join'||d.op==='claim'))await guardAccountWrites(tx,roomWriteAccounts(r,uid));
 // Presence is server-timed and never advances the game revision or fans out views.
 if(d.op==='roomPulse'){
