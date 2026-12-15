@@ -4,6 +4,7 @@
 // approved policy version from server configuration, not from client data.
 const {COLLECTION,verifyDeletionRequest}=require('./account-deletion-lock');
 const {prepareDeletionReview}=require('./account-deletion-review');
+const {reviewDigest}=require('./account-finalization');
 const fail=(code,message)=>Object.assign(new Error(message),{code});
 const validUid=s=>typeof s==='string'&&s.length>0&&s.length<=128&&!s.includes('/')&&s!=='.'&&s!=='..';
 const checks=['historyReviewed','retentionReviewed','providerCopiesReviewed','inventoryFlagsReviewed'];
@@ -35,6 +36,9 @@ async function recordDeletionReviewApproval(db,documentId,authService,operatorAu
  if(report.verification.knownRecordsClear!==true||
   report.blockers.some(b=>!['inventory-review-flags','manual-retention-and-history-review'].includes(b)))
   throw fail('failed-precondition','Unresolved structured records');
+ const target=await authService.getUser(uid),identityCreatedAt=Date.parse(target?.metadata?.creationTime);
+ if(target?.uid!==uid||target.disabled!==true||!Number.isSafeInteger(identityCreatedAt))throw fail('failed-precondition','Auth identity requires review');
+ const reviewStateDigest=reviewDigest(before.data());
  await verifyOperator();
  const operatorRef=db.collection(COLLECTION).doc(operator);
  await db.runTransaction(async tx=>{
@@ -45,7 +49,7 @@ async function recordDeletionReviewApproval(db,documentId,authService,operatorAu
   if(current.data().reviewApproval!==undefined)throw fail('failed-precondition','Review approval already recorded');
   const now=clock();verifyDeletionRequest(operatorAuth,true,now);
   tx.update(ref,{reviewApproval:{version:1,policyVersion,operatorUid:operator,approvedAt:new Date(now),
-   reviewedLockUpdateTime:before.updateTime,attestation:Object.fromEntries(checks.map(k=>[k,true]))}});
+   reviewedLockUpdateTime:before.updateTime,identityCreatedAt,reviewStateDigest,attestation:Object.fromEntries(checks.map(k=>[k,true]))}});
  });
  // The future finalizer must independently recheck approval, data and identity.
  // This record alone cannot authorize deletion or claim complete erasure.

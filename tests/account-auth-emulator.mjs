@@ -10,6 +10,7 @@ import worker from '../functions/account-deletion-worker.js';
 import verification from '../functions/account-cleanup-verification.js';
 import review from '../functions/account-deletion-review.js';
 import approval from '../functions/account-deletion-approval.js';
+import finalization from '../functions/account-finalization.js';
 import {finalizeFixtureIdentity} from './support/account-finalization-emulator.mjs';
 
 // Refuse all non-loopback endpoints and never use the live Tock project.
@@ -264,5 +265,66 @@ test('Auth emulator: interrupted finalization recovers after verified absence an
  assert.equal(saved.state,'completed-emulator');assert.equal(saved.identityDeleted,true);
  await assert.rejects(auth.getUser(uid),e=>e.code==='auth/user-not-found');
  assert.deepEqual(await finalizeFixtureIdentity(app,uid,{enabled:true}),expected);
+ assert.equal((await auth.getUser(B)).disabled,false);
+});
+
+test('Auth emulator: candidate finalization binds current review, requires operator and refuses ambiguous retry',async()=>{
+ const uid='auth-finalize-fixture-candidate',operator='auth-operator-fixture';
+ await auth.createUser({uid,email:email(uid),password});
+ const signed=await signIn(uid),token=await auth.verifyIdToken(signed.data.idToken,true);
+ await lock.requestDeletionLock(db,{uid,token},true);
+ let result;
+ for(let i=0;i<10;i++){
+  result=await worker.processDeletionSlice(db,FieldPath.documentId(),auth,uid,()=>{throw Error('Unexpected room');},{enabled:true});
+  if(result.state==='review')break;
+ }
+ assert.equal(result.state,'review');
+ const login=await signIn(operator),opToken=await auth.verifyIdToken(login.data.idToken,true),op={uid:operator,token:opToken};
+ const opts={enabled:true,policyVersion:'fixture-v1'};
+ const run=(options=opts)=>finalization.finalizeAccountIdentity(db,FieldPath.documentId(),auth,op,uid,options);
+ await assert.rejects(run({}),/finalization disabled/);
+ await assert.rejects(run(),/Bound review approval required/);
+ await approval.recordDeletionReviewApproval(db,FieldPath.documentId(),auth,op,uid,
+  {historyReviewed:true,retentionReviewed:true,providerCopiesReviewed:true,inventoryFlagsReviewed:true},opts);
+ const ref=db.collection(lock.COLLECTION).doc(uid),snapshot=(await ref.get()).data();
+ await ref.update({'checkpoint.sharedHistoryReview':!snapshot.checkpoint.sharedHistoryReview});
+ await assert.rejects(run(),/no longer matches state/);
+ assert.equal((await auth.getUser(uid)).disabled,true);
+ await ref.update({'checkpoint.sharedHistoryReview':snapshot.checkpoint.sharedHistoryReview});
+ const residual=db.collection('profiles').doc(uid);await residual.set({nickname:'Disposable late fixture'});
+ await assert.rejects(run(),/Unresolved structured records/);
+ await residual.delete();
+ // Inject failure immediately before the external Auth operation.
+ const failingAuth={getUser:id=>auth.getUser(id),deleteUser:async()=>{throw Error('Fixture interruption');}};
+ await assert.rejects(finalization.finalizeAccountIdentity(db,FieldPath.documentId(),failingAuth,op,uid,opts),/Fixture interruption/);
+ assert.equal((await ref.get()).data().state,'finalizing');
+ await assert.rejects(run(),/Interrupted identity still exists/);
+ assert.equal((await auth.getUser(uid)).disabled,true);
+ // Simulate verified external completion on this disposable emulator identity.
+ await auth.deleteUser(uid);
+ const expected={identityDeleted:true,fullErasureVerified:false,lockRetained:true};
+ assert.deepEqual(await run(),expected);
+ assert.deepEqual(await run(),expected);
+ assert.equal((await ref.get()).data().state,'completed');
+ assert.equal((await auth.getUser(B)).disabled,false);
+});
+test('Auth emulator: candidate finalizer performs approved disposable identity deletion',async()=>{
+ const uid='auth-finalize-fixture-candidate-success',operator='auth-operator-fixture';
+ await auth.createUser({uid,email:email(uid),password});
+ const signed=await signIn(uid),token=await auth.verifyIdToken(signed.data.idToken,true);
+ await lock.requestDeletionLock(db,{uid,token},true);
+ let result;
+ for(let i=0;i<10;i++){
+  result=await worker.processDeletionSlice(db,FieldPath.documentId(),auth,uid,()=>{throw Error('Unexpected room');},{enabled:true});
+  if(result.state==='review')break;
+ }
+ assert.equal(result.state,'review');
+ const login=await signIn(operator),opToken=await auth.verifyIdToken(login.data.idToken,true),op={uid:operator,token:opToken};
+ const opts={enabled:true,policyVersion:'fixture-v1'};
+ await approval.recordDeletionReviewApproval(db,FieldPath.documentId(),auth,op,uid,
+  {historyReviewed:true,retentionReviewed:true,providerCopiesReviewed:true,inventoryFlagsReviewed:true},opts);
+ const expected={identityDeleted:true,fullErasureVerified:false,lockRetained:true};
+ assert.deepEqual(await finalization.finalizeAccountIdentity(db,FieldPath.documentId(),auth,op,uid,opts),expected);
+ await assert.rejects(auth.getUser(uid),e=>e.code==='auth/user-not-found');
  assert.equal((await auth.getUser(B)).disabled,false);
 });
