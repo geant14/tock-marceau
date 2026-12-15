@@ -457,7 +457,7 @@ function homeButton(icon,title,desc,action){return '<button class="home-tile" on
 function showStart(){
  if(onlineBusy||botAnimation||dealAnimation)return;if(tutorial)endTutorial(false);if(onlineView){showOnlineLobby();return;}clearTimeout(botTimer);homeTarget='';onlineScreen='home';
  const identity=localStatsIdentity(),saved=readLocal('tock-online-room-v23'),local=!!(S&&S.win===null),remote=typeof saved==='string'&&roomPattern.test(saved),label=identity?identity.label:'Mode invité';
- onlineOverlay('<div class="home-menu"><div class="home-head"><span class="eyebrow">Édition familiale · 0.37.1</span><button onclick="showHomeSettings()" aria-label="Réglages">⚙</button></div><div class="home-brand"><h1>TOCK <span>/ MARCEAU</span></h1><div class="home-balls" aria-hidden="true">'+colors.map(c=>'<i style="--ball:'+c+'"></i>').join('')+'</div><p>Deux équipes. Huit billes au ciel.</p></div><button class="home-profile" onclick="openHomeAccount(&quot;profile&quot;)"><span class="home-avatar">'+(avatarIcon(playerProfile?.avatar)||'♟')+'</span><span><b>'+esc(identity?'Salut, '+label+'!':'Mon espace joueur')+'</b><small>'+esc(identity?'Mon profil et mon compte':'Connecte-toi pour enregistrer tes résultats')+'</small></span><span aria-hidden="true">›</span></button>'+
+ onlineOverlay('<div class="home-menu"><div class="home-head"><span class="eyebrow">Édition familiale · 0.37.2</span><button onclick="showHomeSettings()" aria-label="Réglages">⚙</button></div><div class="home-brand"><h1>TOCK <span>/ MARCEAU</span></h1><div class="home-balls" aria-hidden="true">'+colors.map(c=>'<i style="--ball:'+c+'"></i>').join('')+'</div><p>Deux équipes. Huit billes au ciel.</p></div><button class="home-profile" onclick="openHomeAccount(&quot;profile&quot;)"><span class="home-avatar">'+(avatarIcon(playerProfile?.avatar)||'♟')+'</span><span><b>'+esc(identity?'Salut, '+label+'!':'Mon espace joueur')+'</b><small>'+esc(identity?'Mon profil et mon compte':'Connecte-toi pour enregistrer tes résultats')+'</small></span><span aria-hidden="true">›</span></button>'+
  (local?'<button class="mode primary home-resume" onclick="resume()">▶ Reprendre ma partie<small>'+esc((localModes[mode]?.[0]||'Local')+' · Manche '+S.round+' · '+displayName(S.turn))+'</small></button>':'')+
  (remote?'<button class="mode '+(!local?'primary ':'')+'home-resume" onclick="openOnlineSetup()">↗ Retrouver mes parties en ligne<small>Salon '+esc(saved)+'</small></button>':'')+
  '<div class="home-grid">'+homeButton('◎','Jouer en ligne','Salons privés avec tes amis','openOnlineSetup()')+homeButton('♟','Jouer en local','Solo, coop ou à quatre','showLocalSetup()')+homeButton('▥','Mes statistiques','Performances et records','openHomeAccount(&quot;stats&quot;)')+homeButton('♣','Mes amis','Invitations et joueurs','openHomeAccount(&quot;friends&quot;)')+'</div><button class="mode tutorial-entry" onclick="showTutorialMenu()">Apprendre à jouer<small>Tutoriel interactif · '+tutorialProgress().length+' / '+tutorialLessons.length+' exercices</small></button><button class="home-rules" onclick="showRules()">Voir le règlement officiel ›</button><button class="home-rules" id="installTock" onclick="showInstallTock()">Installer Tock sur mon appareil ›</button>'+(local?'<button class="home-rules exit-danger" onclick="showExitMenu()">Gérer la partie locale en cours</button>':'')+'</div>');
@@ -591,6 +591,24 @@ const PUSH_VAPID='BLljomh8EteH3CLvmpCDSdqU_B7HlZQDoDDwPwygj0AYUZg3AP8aTweQ5d_9dz
 const PUSH_KINDS={turn:'À mon tour de jouer',invite:'Invitation à une partie',ready:'Partie prête à commencer',joined:'Joueur rejoint',abandoned:'Joueur quitte',finished:'Partie terminée'};
 let pushBusy=false,pushUnsub=null,pushReceivedAt=0;
 function pushStatus(message){const el=$('pushStatus');if(el)el.textContent=message;}
+function pushTimeout(p,label,ms=12000){
+ let timer;return Promise.race([Promise.resolve(p),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(label+' : délai dépassé.')),ms);})]).finally(()=>clearTimeout(timer));
+}
+function pushEnvironment(){
+ const standalone=navigator.standalone===true||window.matchMedia?.('(display-mode: standalone)')?.matches===true;
+ const permission='Notification' in window?Notification.permission:'indisponible';
+ return '0.37.2 · '+(standalone?'Application installée':'Navigateur')+' · Permission : '+({granted:'autorisée',denied:'refusée',default:'non demandée'}[permission]||permission)+' · Service worker : '+('serviceWorker' in navigator?'disponible':'indisponible');
+}
+function pushDiagnosticHeader(){return '<p class="muted" id="pushEnvironment">'+esc(pushEnvironment())+'</p><p id="pushStatus" role="status" aria-live="polite">Prêt pour le test.</p>';}
+function refreshPushEnvironment(){const el=$('pushEnvironment');if(el)el.textContent=pushEnvironment();}
+async function pushPermission(){
+ if(!('Notification' in window))throw Error('Notifications indisponibles. Sur iPhone, ouvre l’application installée sur l’écran d’accueil (iOS 16.4+).');
+ if(Notification.permission==='denied')throw Error('Permission refusée. Vérifie Réglages iPhone > Notifications > Tock Marceau.');
+ if(Notification.permission==='granted')return;
+ pushStatus('Autorisation iPhone : accepte la demande si elle apparaît.');
+ const value=await pushTimeout(Notification.requestPermission(),'Demande de permission',30000);
+ if(value!=='granted')throw Error('Permission non accordée. Vérifie les réglages de notifications.');
+}
 async function clearPushBinding(){
  if(!('serviceWorker' in navigator)||!('caches' in window))return;
  const reg=await navigator.serviceWorker.getRegistration('./');
@@ -608,16 +626,17 @@ async function reconcilePush(user){
 function showPushSettings(){
  if(onlineBusy||onlineView||pushBusy)return;
  onlineScreen='pushSettings';
- if(!socialEligible()){onlineOverlay('<div class="eyebrow">Notifications</div><h1>Notifications push</h1><p>Connecte-toi avec un compte permanent et crée ton profil.</p><button class="mode" onclick="openHomeAccount(&quot;profile&quot;)">Mon compte</button><button onclick="showHomeSettings()">Retour</button>');return;}
+ if(!socialEligible()){onlineOverlay('<div class="eyebrow">Notifications</div><h1>Notifications push</h1><p>Le test local fonctionne sans compte. Pour les notifications de partie, connecte-toi avec un compte permanent et crée ton profil.</p>'+pushDiagnosticHeader()+'<button class="mode" onclick="localPushTest()">Tester l’affichage local</button><button class="mode" onclick="openHomeAccount(&quot;profile&quot;)">Mon compte</button><button onclick="showHomeSettings()">Retour</button>');return;}
  const pref=readLocal(PUSH_PREF),active=pref?.uid===accountUser.uid;
- onlineOverlay('<div class="eyebrow">Préférences</div><h1>Notifications push</h1><p>Sur iPhone ou iPad, ouvre Tock depuis son icône sur l’écran d’accueil. Aucun nom ni carte sur les alertes.</p><p id="pushStatus" role="status">'+(active?'Appareil enregistré. Renouvelle au besoin.':'Non activées sur cet appareil.')+'</p>'+Object.entries(PUSH_KINDS).map(([k,label])=>'<label class="online-label"><input type="checkbox" data-push-kind="'+k+'" '+(!active||pref.kinds.includes(k)?'checked':'')+'> '+label+'</label>').join('')+'<button class="mode primary" onclick="enablePush()">Activer / enregistrer mes choix</button><button class="mode" onclick="testPush()">Envoyer une notification test</button><button class="mode" onclick="localPushTest()">Tester l’affichage local<small>Sans passer par Firebase</small></button><button class="mode" onclick="disablePush()">Désactiver sur cet appareil</button><button onclick="showHomeSettings()">Retour</button>');
+ onlineOverlay('<div class="eyebrow">Préférences</div><h1>Notifications push</h1><p>Sur iPhone ou iPad, ouvre Tock depuis son icône sur l’écran d’accueil. Aucun nom ni carte sur les alertes.</p>'+pushDiagnosticHeader()+'<p class="muted">'+(active?'Appareil enregistré. Renouvelle au besoin.':'Non activées sur cet appareil.')+'</p>'+Object.entries(PUSH_KINDS).map(([k,label])=>'<label class="online-label"><input type="checkbox" data-push-kind="'+k+'" '+(!active||pref.kinds.includes(k)?'checked':'')+'> '+label+'</label>').join('')+'<button class="mode primary" onclick="enablePush()">Activer / enregistrer mes choix</button><button class="mode" onclick="testPush()">Envoyer une notification test</button><button class="mode" onclick="localPushTest()">Tester l’affichage local<small>Sans passer par Firebase</small></button><button class="mode" onclick="disablePush()">Désactiver sur cet appareil</button><button onclick="showHomeSettings()">Retour</button>');
 }
 function pushWorkerReady(reg){
  return new Promise((resolve,reject)=>{if(!reg?.active)return reject(Error('Actualise Tock et rouvre l’application.'));const ch=new MessageChannel();const timer=setTimeout(()=>{ch.port1.close();reject(Error('Actualise Tock et rouvre l’application.'));},2500);ch.port1.onmessage=e=>{clearTimeout(timer);ch.port1.close();if(e.data==='tock-push-ready')resolve();else reject(Error('Notifications indisponibles sur cet appareil.'));};reg.active.postMessage('tock-push-probe',[ch.port2]);});
 }
 async function preparePushWorker(){
- const reg=await navigator.serviceWorker.register('./sw.js',{scope:'./'});
- await reg.update().catch(()=>{});
+ pushStatus('Préparation du module Firebase…');
+ const reg=await pushTimeout(navigator.serviceWorker.register('./sw.js',{scope:'./'}),'Enregistrement du service worker');
+ await pushTimeout(reg.update(),'Mise à jour du service worker').catch(()=>{});
  const until=Date.now()+10000;
  while(Date.now()<until){
   if(reg.waiting)reg.waiting.postMessage('tock-push-activate');
@@ -646,27 +665,34 @@ async function restorePushListener(app,auth){
  listenPush(sdk,sdk.getMessaging(app),auth,reg);
 }
 async function localPushTest(){
- if(pushBusy)return;pushBusy=true;
+ if(pushBusy){pushStatus('Une opération est déjà en cours.');return;}
+ pushBusy=true;pushStatus('Test local : démarrage…');
  try{
-  if(!('Notification' in window)||!('serviceWorker' in navigator))throw Error('Notifications non prises en charge. Sur iPhone, ouvre Tock depuis l’écran d’accueil.');
-  if(await Notification.requestPermission()!=='granted')throw Error('Permission de notifications refusée.');
-  const reg=await preparePushWorker();
-  await reg.showNotification('Tock Marceau',{body:'Test local : affichage des notifications autorisé.',tag:'tock-local-test',data:{tockPush:true}});
-  pushStatus('Test local affiché par le navigateur (sans Firebase).');
- }catch(e){pushStatus('Test local : '+(e?.message||'échec'));}finally{pushBusy=false;}
+  if(!('serviceWorker' in navigator))throw Error('Service worker indisponible sur cet appareil.');
+  await pushPermission();refreshPushEnvironment();
+  pushStatus('Test local : recherche du service worker actif…');
+  let reg=await pushTimeout(navigator.serviceWorker.getRegistration('./'),'Recherche du service worker');
+  if(!reg)reg=await pushTimeout(navigator.serviceWorker.register('./sw.js',{scope:'./'}),'Installation du service worker');
+  if(!reg.active)reg=await pushTimeout(navigator.serviceWorker.ready,'Activation du service worker');
+  if(typeof reg.showNotification!=='function')throw Error('Affichage des notifications non pris en charge.');
+  pushStatus('Test local : demande d’affichage à iOS / au navigateur…');
+  await pushTimeout(reg.showNotification('Tock Marceau',{body:'Test local : affichage des notifications autorisé.',tag:'tock-local-test',data:{tockPush:true}}),'Affichage de la notification');
+  pushStatus('Demande locale acceptée. Si aucune bannière n’apparaît, vérifie le centre de notifications et les réglages iPhone (bannières et Concentration). Aucun envoi Firebase.');
+ }catch(e){pushStatus('Test local : '+(e?.message||'échec'));}finally{pushBusy=false;refreshPushEnvironment();}
 }
 async function enablePush(){
- if(pushBusy||!socialEligible())return;
+ if(pushBusy){pushStatus('Une opération est déjà en cours.');return;}if(!socialEligible()){pushStatus('Connecte-toi d’abord à ton compte permanent.');return;}
  const uid=accountUser.uid,kinds=[...document.querySelectorAll('[data-push-kind]:checked')].map(x=>x.dataset.pushKind);
  if(!kinds.length){pushStatus('Choisis au moins une alerte.');return;}
  if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)||!('caches' in window)){pushStatus('Notifications non prises en charge. Sur iPhone, installe Tock sur l’écran d’accueil.');return;}
- pushBusy=true;let pref=null;
+ pushBusy=true;let pref=null;pushStatus('Activation : démarrage…');
  try{
-  if(await Notification.requestPermission()!=='granted')throw Error('Permission refusée. Vérifie les réglages de ton appareil.');
+  await pushPermission();refreshPushEnvironment();pushStatus('Activation : connexion à Firebase…');
   const {app,auth}=await getAuthContext();if(auth.currentUser?.uid!==uid)throw Error('Le compte a changé.');
-  const sdk=await import('https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging.js');if(!await sdk.isSupported())throw Error('Notifications non prises en charge.');
+  const sdk=await pushTimeout(import('https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging.js'),'Chargement de Firebase Messaging');if(!await pushTimeout(sdk.isSupported(),'Vérification de compatibilité'))throw Error('Notifications Firebase non prises en charge.');
   const reg=await preparePushWorker();
-  const messaging=sdk.getMessaging(app),token=await sdk.getToken(messaging,{vapidKey:PUSH_VAPID,serviceWorkerRegistration:reg});
+  pushStatus('Activation : inscription de cet appareil auprès de Firebase…');
+  const messaging=sdk.getMessaging(app),token=await pushTimeout(sdk.getToken(messaging,{vapidKey:PUSH_VAPID,serviceWorkerRegistration:reg}),'Inscription Firebase',20000);
   if(!token||auth.currentUser?.uid!==uid)throw Error('Enregistrement impossible.');
   const previous=readLocal(PUSH_PREF),binding=previous?.uid===uid?previous.binding:Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
   pref={uid,binding,kinds};const c=await getOnlineClient();if(c.uid!==uid)throw Error('Le compte a changé.');
@@ -679,13 +705,13 @@ async function enablePush(){
  finally{pushBusy=false;}
 }
 async function testPush(){
- if(pushBusy||!socialEligible())return;const p=readLocal(PUSH_PREF);
+ if(pushBusy){pushStatus('Une opération est déjà en cours.');return;}if(!socialEligible()){pushStatus('Connecte-toi d’abord à ton compte permanent.');return;}const p=readLocal(PUSH_PREF);
  if(p?.uid!==accountUser.uid){pushStatus('Active les notifications avant le test.');return;}
- pushBusy=true;try{
-  const {app,auth}=await getAuthContext();await preparePushWorker();await restorePushListener(app,auth);
+ pushBusy=true;pushStatus('Test Firebase : préparation…');try{
+  const {app,auth}=await pushTimeout(getAuthContext(),'Connexion au compte');await preparePushWorker();await pushTimeout(restorePushListener(app,auth),'Écoute des notifications');
   const c=await getOnlineClient();if(c.uid!==p.uid)throw Error('Le compte a changé.');
   const started=Date.now();pushStatus('Envoi du test Firebase…');
-  const r=await c.request({op:'pushTest',binding:p.binding});
+  const r=await pushTimeout(c.request({op:'pushTest',binding:p.binding}),'Envoi du test Firebase',25000);
   if(pushReceivedAt>=started)return;
   const reasons={'device-not-registered':'Appareil non enregistré ou expiré. Réactive les notifications.','messaging/registration-token-not-registered':'Jeton expiré. Réactive les notifications.','messaging/invalid-registration-token':'Jeton invalide. Réactive les notifications.','messaging/mismatched-credential':'Identifiants du projet incompatibles.','messaging/authentication-error':'Autorisation du serveur Firebase à vérifier.','messaging/third-party-auth-error':'Configuration Web Push à vérifier.','account-unavailable':'Compte indisponible.'};
   pushStatus(r.accepted?'Firebase a accepté le test. Vérifie la bannière ou le centre de notifications.':'Échec Firebase : '+(reasons[r.reason]||r.reason||'cause inconnue'));
