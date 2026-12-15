@@ -961,23 +961,42 @@ function showBetaFeedback(){
  safetyNode('p','Tu peux aussi écrire directement à jeandavidmarceau@gmail.com.',body);
  status.textContent='Merci de participer à la bêta!';
 }
+// Manual privacy requests remain available without authentication during beta.
+// Never include account identifiers, credentials or session details automatically.
+function privacyRequestLink(body,label,subject,message){
+ const link=safetyNode('a',label,body);
+ link.href='mailto:jeandavidmarceau@gmail.com?subject='+encodeURIComponent('Tock Marceau — '+subject)+'&body='+encodeURIComponent(message);
+ link.style.display='inline-block';link.style.padding='10px 0';link.style.overflowWrap='anywhere';
+ link.style.color='#f3c77d';link.style.textDecoration='underline';
+ return link;
+}
 function showAccountPrivacy(){
  if(onlineBusy||onlineView)return;
  const {body,status}=makeSafetyDialog('Confidentialité et compte');
  safetyNode('p','Tu peux jouer en local sans compte. En ligne, une session invitée ou un compte permet de retrouver ta place et de synchroniser le jeu.',body);
  safetyNode('h3','Mes renseignements',body);
  safetyNode('p','Le jeu utilise notamment ton pseudo, ton avatar, tes résultats, tes salons et, selon ton mode de connexion, des renseignements de compte. La sauvegarde locale reste sur ton appareil.',body);
- safetyNode('h3','Demander la suppression de mon compte',body);
- safetyNode('p','Pendant la bêta, les demandes d’accès, de correction et de suppression se font par courriel. La suppression automatique n’est pas encore disponible.',body);
- safetyNode('p','Une suppression peut entraîner la perte de ton profil, de tes statistiques, de tes amis et de ta place dans les salons. Certains renseignements partagés ou nécessaires à la sécurité peuvent nécessiter une révision. Effacer les données du navigateur ou se déconnecter ne supprime pas le compte en ligne.',body);
- safetyNode('p','Si tu joues en mode invité, garde ta session jusqu’à ce que le responsable puisse vérifier ta demande. Ne communique jamais ton mot de passe ni un code de transfert.',body);
- const link=safetyNode('a','Préparer un courriel de demande',body);
- link.href='mailto:jeandavidmarceau@gmail.com?subject='+encodeURIComponent('Tock Marceau — demande de confidentialité')+'&body='+encodeURIComponent('Bonjour,\n\nJe souhaite obtenir de l’aide concernant mes renseignements ou demander la suppression de mon compte Tock Marceau. Merci de m’indiquer comment vérifier mon identité de façon sécuritaire.\n\nMerci!');
- link.style.display='inline-block';link.style.padding='12px 0';link.style.overflowWrap='anywhere';
- link.style.color='#f3c77d';link.style.textDecoration='underline';
- safetyNode('p','Si le lien ne s’ouvre pas, écris directement à jeandavidmarceau@gmail.com.',body);
- safetyNode('p','Le lien ouvre ton application de courriel. Tu peux modifier le message avant de l’envoyer. Aucune demande n’est envoyée et aucune donnée n’est effacée automatiquement.',body);
- status.textContent='Service en bêta privée · Traitement manuel des demandes.';
+ safetyNode('p','Pendant la bêta, les demandes sont traitées manuellement par courriel.',body);
+ privacyRequestLink(safetyNode('p',null,body),'Demander l’accès à mes données','Demande d’accès','Bonjour,\n\nJe souhaite accéder à mes renseignements personnels liés à Tock Marceau. Merci de m’indiquer la marche à suivre pour vérifier mon identité de façon sécuritaire.\n\nMerci!');
+ privacyRequestLink(safetyNode('p',null,body),'Demander une correction','Demande de correction','Bonjour,\n\nJe souhaite faire corriger des renseignements personnels liés à Tock Marceau. Merci de m’indiquer la marche à suivre pour vérifier mon identité de façon sécuritaire.\n\nMerci!');
+ safetyNode('h3','Supprimer mon compte',body);
+ safetyNode('p','Pour un compte permanent ou une session invitée, consulte les conséquences et prépare une demande distincte.',body);
+ body.append(friendButton('Demander la suppression de mon compte',showAccountDeletionRequest));
+ safetyNode('p','Tu peux aussi écrire à jeandavidmarceau@gmail.com pour une question de confidentialité. N’envoie jamais ton mot de passe ni un code de transfert.',body);
+ status.textContent='Les liens ouvrent un brouillon de courriel. Rien n’est envoyé automatiquement.';
+}
+function showAccountDeletionRequest(){
+ if(onlineBusy||onlineView)return;
+ const {body,status}=makeSafetyDialog('Demander la suppression de mon compte');
+ safetyNode('p','Cette demande concerne ton compte ou ta session invitée en ligne. Elle sera traitée manuellement après vérification de ton identité.',body);
+ safetyNode('h3','Avant de faire ta demande',body);
+ safetyNode('p','La suppression peut entraîner la perte définitive de ton profil, de tes statistiques personnelles, de tes amis et de ta place dans les salons. Les résultats des autres joueurs et certains renseignements nécessaires à la sécurité peuvent nécessiter une révision.',body);
+ safetyNode('p','Tes sauvegardes et préférences locales ne sont pas automatiquement effacées. Si tu joues comme invité, garde ta session et les données de ton navigateur jusqu’à ce que le responsable ait pu vérifier ton identité.',body);
+ safetyNode('p','N’envoie jamais ton mot de passe ni un code de transfert. Si tu as perdu l’accès à ton compte, explique-le dans le courriel sans transmettre de renseignements sensibles.',body);
+ privacyRequestLink(body,'Préparer ma demande de suppression','Demande de suppression de compte','Bonjour,\n\nJe demande la suppression de mon compte ou de ma session invitée Tock Marceau. Merci de m’indiquer comment vérifier mon identité de façon sécuritaire et de me confirmer les prochaines étapes.\n\nMerci!');
+ safetyNode('p','Si le lien ne s’ouvre pas, écris directement à jeandavidmarceau@gmail.com avec l’objet « Demande de suppression de compte ».',body);
+ body.append(friendButton('Retour à la confidentialité',showAccountPrivacy));
+ status.textContent='Aucune demande n’est envoyée et aucune donnée n’est effacée automatiquement. La suppression en libre-service n’est pas encore disponible.';
 }
 function showRoomSafety(){
  if(!onlineView||onlineBusy)return;
