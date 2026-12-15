@@ -12,7 +12,7 @@ function fixture(n=4){
  continuity.start(r,now);
  const docs=new Map([[roomKey,{json:JSON.stringify(r)}]]);
  const copy=x=>JSON.parse(JSON.stringify(x));
- const ref=key=>({key,collection:n=>({doc:id=>ref(key+'/'+n+'/'+id)})});
+ const ref=key=>({key,id:key.split('/').at(-1),collection:n=>({doc:id=>ref(key+'/'+n+'/'+id)}),get:async()=>({exists:docs.has(key),data:()=>docs.has(key)?copy(docs.get(key)):undefined})});
  const db={collection:n=>({doc:id=>ref(n+'/'+id)}),runTransaction:async fn=>{
   const changes=[];
   const tx={get:async r=>{assert.equal(changes.length,0,'Transactional reads must precede writes');return {exists:docs.has(r.key),data:()=>docs.has(r.key)?copy(docs.get(r.key)):undefined};},
@@ -145,4 +145,71 @@ test('Account lock: local statistics sync cannot recreate data after lock',async
  assert.equal(f.docs.has(key),false);
  await f.call('u1','statsSync',{ownerUid:'u1',result});
  assert.equal(f.docs.has('playerStats/u1/games/local-'+result.id),true);
+});
+
+const socialCodes=['ABCDEFGHJKLM','NPQRSTUVWXYZ'];
+function socialFixture({friends=false,lobby=false}={}){
+ const f=fixture();
+ for(let p=0;p<2;p++){
+  f.docs.set('profiles/u'+p,{nickname:'Player '+p,avatar:'star',friendCode:socialCodes[p]});
+  f.docs.set('friendCodes/'+socialCodes[p],{uid:'u'+p});
+  if(friends)f.docs.set('social/u'+p,{edges:[{uid:'u'+(1-p),code:socialCodes[1-p],state:'friend'}],invites:[]});
+ }
+ if(lobby)f.change(r=>{r.game=null;r.seats[1]={kind:'guest',uid:null,name:''};r.seats[2]={kind:'bot',uid:null,name:'IA'};r.seats[3]={kind:'bot',uid:null,name:'IA'};});
+ return f;
+}
+test('Account lock: ordinary friend request and acceptance preserve reciprocal edges',async()=>{
+ const f=socialFixture();
+ await f.call('u0','friendRequest',{friendCode:socialCodes[1]});
+ assert.equal(f.docs.get('social/u0').edges[0].state,'outgoing');
+ assert.equal(f.docs.get('social/u1').edges[0].state,'incoming');
+ await f.call('u1','friendAccept',{friendCode:socialCodes[0]});
+ assert.equal(f.docs.get('social/u0').edges[0].state,'friend');
+ assert.equal(f.docs.get('social/u1').edges[0].state,'friend');
+});
+test('Account lock: locked account cannot generate a new friend code or presence record',async()=>{
+ const f=socialFixture();f.docs.set('profiles/u0',{nickname:'Player 0',avatar:'star'});
+ f.docs.delete('friendCodes/'+socialCodes[0]);f.docs.set('accountDeletionLocks/u0',{state:'requested'});
+ const before=Array.from(f.docs.entries());
+ await reject(()=>f.call('u0','presence'),'failed-precondition');
+ assert.deepEqual(Array.from(f.docs.entries()),before);
+});
+test('Account lock: presence succeeds for an unlocked account and fails once locked',async()=>{
+ const f=socialFixture();
+ await f.call('u0','presence');
+ assert.equal(f.docs.get('presence/u0').playing,true);
+ f.docs.delete('presence/u0');f.docs.set('accountDeletionLocks/u0',{state:'requested'});
+ await reject(()=>f.call('u0','presence'),'failed-precondition');
+ assert.equal(f.docs.has('presence/u0'),false);
+});
+test('Account lock: locked recipient cannot receive friend requests or social blocks',async()=>{
+ const f=socialFixture();f.docs.set('accountDeletionLocks/u1',{state:'processing'});
+ const before=Array.from(f.docs.entries());
+ for(const op of ['friendRequest','friendBlock'])await reject(()=>f.call('u0',op,{friendCode:socialCodes[1]}),'failed-precondition');
+ assert.deepEqual(Array.from(f.docs.entries()),before);
+});
+test('Account lock: ordinary invitation works but locked recipient cannot receive one',async()=>{
+ const f=socialFixture({friends:true,lobby:true});
+ await f.call('u0','friendInvite',{friendCode:socialCodes[1],seat:1});
+ assert.equal(f.docs.get('social/u1').invites.length,1);
+ assert.equal(f.docs.get('social/u1').invites[0].from,'u0');
+ f.docs.set('social/u1',{...f.docs.get('social/u1'),invites:[]});
+ f.docs.set('accountDeletionLocks/u1',{state:'requested'});
+ await reject(()=>f.call('u0','friendInvite',{friendCode:socialCodes[1],seat:1}),'failed-precondition');
+ assert.deepEqual(f.docs.get('social/u1').invites,[]);
+});
+test('Account lock: invitation dismissal works normally but cannot recreate locked social document',async()=>{
+ const f=socialFixture();
+ f.docs.set('social/u0',{edges:[],invites:[{id:'fixture-invite',from:'u1',expires:2000000}]});
+ await f.call('u0','inviteDismiss',{id:'fixture-invite'});
+ assert.deepEqual(f.docs.get('social/u0').invites,[]);
+ f.docs.delete('social/u0');f.docs.set('accountDeletionLocks/u0',{state:'requested'});
+ await reject(()=>f.call('u0','inviteDismiss',{id:'fixture-invite'}),'failed-precondition');
+ assert.equal(f.docs.has('social/u0'),false);
+});
+test('Account lock: stale friend code cannot link to a different profile',async()=>{
+ const f=socialFixture();
+ f.docs.set('profiles/u1',{nickname:'Player 1',avatar:'star',friendCode:'ZZZZZZZZZZZZ'});
+ await reject(()=>f.call('u0','friendRequest',{friendCode:socialCodes[1]}),'not-found');
+ assert.equal(f.docs.has('social/u0'),false);assert.equal(f.docs.has('social/u1'),false);
 });
