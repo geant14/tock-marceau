@@ -9,6 +9,7 @@ import sessions from '../functions/account-session-revocation.js';
 import worker from '../functions/account-deletion-worker.js';
 import verification from '../functions/account-cleanup-verification.js';
 import review from '../functions/account-deletion-review.js';
+import approval from '../functions/account-deletion-approval.js';
 
 // Refuse all non-loopback endpoints and never use the live Tock project.
 const PROJECT='demo-tock-account-rules';
@@ -145,4 +146,45 @@ test('Auth emulator: review removes only empty statistics parent and reports unr
 test('Auth emulator: review refuses unrequested identity and keeps other account intact',async()=>{
  await assert.rejects(review.prepareDeletionReview(db,FieldPath.documentId(),auth,B,{enabled:true}),/Completed inventory and confirmed session revocation required/);
  assert.equal((await auth.getUser(B)).disabled,false);
+});
+
+test('Auth emulator: independent operator can record review only after structured clearance',async()=>{
+ const operator='auth-operator-fixture',uid='auth-approval-fixture';
+ for(const id of [operator,uid])await auth.createUser({uid:id,email:email(id),password});
+ await auth.setCustomUserClaims(operator,{tockDeletionOperator:true});
+ const signed=await signIn(operator);assert.equal(signed.ok,true);
+ const token=await auth.verifyIdToken(signed.data.idToken,true);
+ const operatorAuth={uid:token.uid,token};
+ const target=await signIn(uid);assert.equal(target.ok,true);
+ const targetToken=await auth.verifyIdToken(target.data.idToken,true);
+ await lock.requestDeletionLock(db,{uid:targetToken.uid,token:targetToken},true);
+ const attestation={historyReviewed:true,retentionReviewed:true,providerCopiesReviewed:true,inventoryFlagsReviewed:true};
+ const options={enabled:true,policyVersion:'fixture-v1'};
+ const run=(identity=operatorAuth,checks=attestation,opts=options)=>approval.recordDeletionReviewApproval(db,FieldPath.documentId(),auth,identity,uid,checks,opts);
+ await assert.rejects(run(),/Deletion review required/);
+ await assert.rejects(run(operatorAuth,attestation,{}),/approval disabled/);
+ await assert.rejects(run({uid,token:targetToken}),/Independent deletion operator required/);
+ await assert.rejects(run(operatorAuth,{...attestation,historyReviewed:false}),/attestation required/);
+ const render=()=>{throw Error('Unexpected room');};
+ let result;
+ for(let i=0;i<10;i++){result=await worker.processDeletionSlice(db,FieldPath.documentId(),auth,uid,render,{enabled:true});if(result.state==='review')break;}
+ assert.equal(result.state,'review');
+ const ref=db.collection(lock.COLLECTION).doc(uid);
+ const residual=db.collection('moderationReports').doc('approval-fixture');
+ await residual.set({targetUid:uid,status:'pending'});
+ await assert.rejects(run(),/Unresolved structured records/);
+ assert.equal((await ref.get()).data().reviewApproval,undefined);
+ await residual.delete(); // Only a disposable fixture, not a retention decision.
+ await auth.setCustomUserClaims(operator,{});
+ await assert.rejects(run(),/Deletion operator unavailable/);
+ await auth.setCustomUserClaims(operator,{tockDeletionOperator:true});
+ const done=await run();
+ assert.deepEqual(done,{reviewApprovalRecorded:true,authDeletionAuthorized:false,identityDeleted:false});
+ const saved=(await ref.get()).data();
+ assert.equal(saved.state,'review');assert.equal(saved.reviewApproval.operatorUid,operator);
+ assert.equal(saved.reviewApproval.policyVersion,'fixture-v1');
+ assert.deepEqual(saved.reviewApproval.attestation,attestation);
+ assert.equal((await auth.getUser(uid)).disabled,true);
+ assert.equal((await auth.getUser(operator)).disabled,false);
+ await assert.rejects(run(),/already recorded/);
 });
