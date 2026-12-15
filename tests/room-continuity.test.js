@@ -15,7 +15,7 @@ function fixture(n=4){
  const ref=key=>({key,collection:n=>({doc:id=>ref(key+'/'+n+'/'+id)})});
  const db={collection:n=>({doc:id=>ref(n+'/'+id)}),runTransaction:async fn=>{
   const changes=[];
-  const tx={get:async r=>({exists:docs.has(r.key),data:()=>docs.has(r.key)?copy(docs.get(r.key)):undefined}),
+  const tx={get:async r=>{assert.equal(changes.length,0,'Transactional reads must precede writes');return {exists:docs.has(r.key),data:()=>docs.has(r.key)?copy(docs.get(r.key)):undefined};},
    set:(r,v,opts)=>changes.push(()=>docs.set(r.key,opts?.merge?{...docs.get(r.key),...v}:v)),
    update:(r,v)=>changes.push(()=>docs.set(r.key,{...docs.get(r.key),...v})),
    delete:r=>changes.push(()=>docs.delete(r.key))};
@@ -29,6 +29,7 @@ function fixture(n=4){
   if(n==='firebase-functions/v2/https')return {onCall:(_,handler)=>handler,HttpsError};
   if(n==='firebase-functions/v2/scheduler')return {onSchedule:(_,handler)=>handler};
   if(n==='./room-maintenance')return require('../functions/room-maintenance');
+  if(n==='./account-deletion-lock')return require('../functions/account-deletion-lock');
   if(n==='firebase-admin/app')return {initializeApp:()=>{}};
   if(n==='firebase-admin/firestore')return {getFirestore:()=>db};
   if(n==='firebase-admin/auth')return {getAuth:()=>({})};
@@ -103,4 +104,45 @@ test('Room: abandon du dernier humain ferme la partie',async()=>{
 });
 test('Room: relais refusé dans une partie terminée',async()=>{
  const f=fixture();f.change(r=>r.game.win=0);await reject(()=>f.call('u1','relayPause'),'failed-precondition');
+});
+
+test('Account lock: ordinary profile updates preserve existing friend code',async()=>{
+ const f=fixture();f.docs.set('profiles/u0',{nickname:'Ancien',avatar:'moon',friendCode:'ABCDEFGHJKLM'});
+ const result=await f.call('u0','profileSave',{nickname:'Nouveau',avatar:'star'});
+ assert.deepEqual(result.profile,{nickname:'Nouveau',avatar:'star'});
+ assert.equal(f.docs.get('profiles/u0').friendCode,'ABCDEFGHJKLM');
+});
+test('Account lock: profile updates cannot recreate or alter a locked profile',async()=>{
+ const f=fixture(),key='profiles/u0';
+ f.docs.set('accountDeletionLocks/u0',{state:'requested'});
+ await reject(()=>f.call('u0','profileSave',{nickname:'Nouveau',avatar:'star'}),'failed-precondition');
+ assert.equal(f.docs.has(key),false);
+ f.docs.set(key,{nickname:'Ancien',avatar:'moon'});const before=structuredClone(f.docs.get(key));
+ await reject(()=>f.call('u0','profileSave',{nickname:'Nouveau',avatar:'star'}),'failed-precondition');
+ assert.deepEqual(f.docs.get(key),before);
+ const result=await f.call('u1','profileSave',{nickname:'Autre',avatar:'star'});
+ assert.equal(result.profile.nickname,'Autre');
+});
+function localResult(){
+ const metrics=Object.fromEntries(['turns','moves','discards','skipped','captures','enemyCaptures','allyCaptures','selfCaptures','lost','home','partnerHome','partnerExits','helpReceived','swaps','center','splits','skipGiven','helpTurns','maxCapture','turnMs'].map(k=>[k,0]));
+ Object.assign(metrics,{ownHomeAt:null,allOutAt:null,byVictim:[0,0,0,0],lostTo:[0,0,0,0]});
+ return {id:'a'.repeat(32),mode:'solo',outcome:'win',seat:0,at:1000000,totalTurns:0,elapsedMs:100,metrics,difficulty:'normal'};
+}
+test('Account lock: legitimate local statistics sync remains idempotent',async()=>{
+ const f=fixture(),result=localResult(),key='playerStats/u0/games/local-'+result.id;
+ assert.deepEqual(await f.call('u0','statsSync',{ownerUid:'u0',result}),{ok:true,id:result.id});
+ const saved=structuredClone(f.docs.get(key));
+ assert.equal(saved.verified,false);
+ await f.call('u0','statsSync',{ownerUid:'u0',result:{...result,outcome:'loss'}});
+ assert.deepEqual(f.docs.get(key),saved);
+});
+test('Account lock: local statistics sync cannot recreate data after lock',async()=>{
+ const f=fixture(),result=localResult(),key='playerStats/u0/games/local-'+result.id;
+ f.docs.set('accountDeletionLocks/u0',{state:'processing'});
+ await reject(()=>f.call('u0','statsSync',{ownerUid:'u0',result}),'failed-precondition');
+ assert.equal(f.docs.has(key),false);
+ await reject(()=>f.call('u1','statsSync',{ownerUid:'u0',result}),'permission-denied');
+ assert.equal(f.docs.has(key),false);
+ await f.call('u1','statsSync',{ownerUid:'u1',result});
+ assert.equal(f.docs.has('playerStats/u1/games/local-'+result.id),true);
 });
