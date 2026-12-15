@@ -213,3 +213,95 @@ test('Account lock: stale friend code cannot link to a different profile',async(
  await reject(()=>f.call('u0','friendRequest',{friendCode:socialCodes[1]}),'not-found');
  assert.equal(f.docs.has('social/u0'),false);assert.equal(f.docs.has('social/u1'),false);
 });
+
+test('Account lock: room creation is blocked for locked identity',async()=>{
+ const f=fixture();f.docs.set('accountDeletionLocks/u0',{state:'requested'});
+ const before=Array.from(f.docs.entries());
+ const setup={kinds:['host','guest','bot','bot'],name:'Fixture'};
+ await reject(()=>f.call('u0','create',setup),'failed-precondition');
+ assert.deepEqual(Array.from(f.docs.entries()),before);
+ const created=await f.call('u1','create',setup);
+ assert.equal(created.host,true);assert.equal(created.seats[0].me,true);
+});
+test('Account lock: locked participant and other players cannot rewrite affected room',async()=>{
+ const f=fixture();f.docs.set('accountDeletionLocks/u1',{state:'processing'});
+ const before=Array.from(f.docs.entries());
+ for(const [who,op,extra] of [
+  ['u1','roomPulse',{}],['u1','relayPause',{}],['u0','roomPulse',{}],
+  ['u0','chat',{reaction:'hello'}],['u0','ping',{x:10,y:10}],
+  ['u0','close',{}],['u0','continuityLeave',{}],['u1','transfer',{}],
+  ['u1','play',{ci:0,ai:0}],['u0','bot',{}]
+ ])await reject(()=>f.call(who,op,extra),'failed-precondition');
+ assert.deepEqual(Array.from(f.docs.entries()),before);
+ const view=await f.call('u0','get');assert.equal(view.seat,0);
+});
+test('Account lock: room join checks both incoming identity and current occupants',async()=>{
+ const f=socialFixture({lobby:true});
+ f.change(r=>{r.statSeats=[];delete r.continuity;r.rematchVotes=[];});
+ const before=f.state();
+ f.docs.set('accountDeletionLocks/u1',{});
+ await reject(()=>f.call('u1','join',{seat:1,name:'Fixture'}),'failed-precondition');
+ f.docs.delete('accountDeletionLocks/u1');
+ f.docs.set('accountDeletionLocks/u0',{state:'requested'});
+ await reject(()=>f.call('u1','join',{seat:1,name:'Fixture'}),'failed-precondition');
+ assert.deepEqual(f.state(),before);
+ f.docs.delete('accountDeletionLocks/u0');
+ const joined=await f.call('u1','join',{seat:1,name:'Fixture'});
+ assert.equal(joined.seat,1);
+});
+test('Account lock: transfer claim checks departing and incoming account identities',async()=>{
+ const f=fixture();const {token}=await f.call('u1','transfer');
+ const before=Array.from(f.docs.entries());
+ f.docs.set('accountDeletionLocks/u1',{state:'requested'});
+ await reject(()=>f.call('new-fixture','claim',{token}),'failed-precondition');
+ f.docs.delete('accountDeletionLocks/u1');
+ f.docs.set('accountDeletionLocks/new-fixture',{state:'requested'});
+ await reject(()=>f.call('new-fixture','claim',{token}),'failed-precondition');
+ f.docs.delete('accountDeletionLocks/new-fixture');
+ assert.deepEqual(Array.from(f.docs.entries()),before);
+ const claimed=await f.call('new-fixture','claim',{token});
+ assert.equal(claimed.seat,1);assert.equal(f.state().seats[1].uid,'new-fixture');
+});
+test('Account lock: historical structured reference also prevents a room rewrite',async()=>{
+ const f=fixture();f.change(r=>{r.statSeats[2]={uid:'former-fixture'};});
+ f.docs.set('accountDeletionLocks/former-fixture',{state:'requested'});
+ const before=Array.from(f.docs.entries());
+ await reject(()=>f.call('u0','roomPulse'),'failed-precondition');
+ assert.deepEqual(Array.from(f.docs.entries()),before);
+});
+test('Account lock: unlocked players resume after the locked seat is detached',async()=>{
+ const f=fixture();f.docs.set('accountDeletionLocks/u1',{state:'processing'});
+ await reject(()=>f.call('u0','roomPulse'),'failed-precondition');
+ const {detachAccountFromRoom}=require('../functions/account-room-detach');
+ f.change(r=>Object.assign(r,detachAccountFromRoom(r,'u1',1000000).room));
+ const pulse=await f.call('u0','roomPulse'),p=pulse.continuity.proposal;
+ assert.equal(p.target,1);assert.equal(p.reason,'departed');assert.equal(p.required,2);
+ await f.call('u0','relayVote',{proposalId:p.id,approve:true});
+ await f.call('u2','relayVote',{proposalId:p.id,approve:true});
+ assert.equal(f.state().seats[1].kind,'bot');
+ assert.equal(f.docs.has(roomKey+'/views/u1'),false);
+ assert.equal(f.docs.has('playerStats/u1/games/online-'+code),false);
+});
+test('Account lock: room reports and blocks check reporter and target',async()=>{
+ const f=fixture(),targetRef=(await f.call('u0','get')).seats[1].ref;
+ const args={targetSeat:1,targetRef,reason:'spam'};
+ for(const uid of ['u0','u1']){
+  const key='accountDeletionLocks/'+uid;f.docs.set(key,{state:'requested'});
+  const before=Array.from(f.docs.entries());
+  for(const op of ['roomReport','roomBlock'])await reject(()=>f.call('u0',op,args),'failed-precondition');
+  assert.deepEqual(Array.from(f.docs.entries()),before);f.docs.delete(key);
+ }
+ assert.equal((await f.call('u0','roomReport',args)).ok,true);
+ assert.equal((await f.call('u0','roomBlock',args)).ok,true);
+ assert.equal(f.docs.get('playerBlocks/u0').entries[0].uid,'u1');
+});
+test('Account lock: locked block owner cannot rewrite personal blocks',async()=>{
+ const f=fixture(),id=require('node:crypto').createHash('sha256').update('u1').digest('hex');
+ const key='playerBlocks/u0';f.docs.set(key,{entries:[{uid:'u1',name:'Fixture',at:1}]});
+ f.docs.set('accountDeletionLocks/u0',{state:'requested'});
+ const before=structuredClone(f.docs.get(key));
+ await reject(()=>f.call('u0','safetyUnblock',{id}),'failed-precondition');
+ assert.deepEqual(f.docs.get(key),before);
+ f.docs.delete('accountDeletionLocks/u0');
+ await f.call('u0','safetyUnblock',{id});assert.deepEqual(f.docs.get(key).entries,[]);
+});
