@@ -6,6 +6,7 @@ import lock from '../functions/account-deletion-lock.js';
 import job from '../functions/account-cleanup-job.js';
 import orchestrator from '../functions/account-cleanup-orchestrator.js';
 import verification from '../functions/account-cleanup-verification.js';
+import statsRoot from '../functions/account-stats-root-cleanup.js';
 import engine from '../functions/engine.js';
 import continuity from '../functions/continuity.js';
 
@@ -134,4 +135,60 @@ test('Admin emulator: moderation and statistics parent remain under review',asyn
  assert.equal(report.remainingOwn,1);
  assert.equal(report.reviewFlags.inventory,true);
  assert.equal(report.authDeletionAuthorized,false);
+});
+
+test('Admin emulator: empty statistics root can be removed after completed inventory',async()=>{
+ const root='playerStats/'+A,other='playerStats/'+B;
+ await seed([[root,{fixture:true}],[root+'/games/game',{outcome:'win'}],[other,{fixture:true}],[other+'/games/game',{}]]);
+ const clock=()=>NOW,lease=await start(clock);
+ await runToReview(lease.workerToken,clock);
+ assert.equal((await snap(root+'/games/game')).exists,false);
+ assert.equal((await snap(root)).exists,true);
+ assert.deepEqual(await statsRoot.removeEmptyStatsRoot(db,A),{deleted:true,reviewRequired:false,reason:'empty-parent-removed'});
+ assert.equal((await snap(root)).exists,false);
+ assert.equal((await snap(other)).exists,true);
+ assert.equal((await snap(other+'/games/game')).exists,true);
+ assert.deepEqual(await statsRoot.removeEmptyStatsRoot(db,A),{deleted:false,reviewRequired:false,reason:'already-absent'});
+ const report=await verifyAccountCleanup(db,FieldPath.documentId(),A);
+ assert.equal(report.knownRecordsClear,true);
+ assert.equal(report.authDeletionAuthorized,false);
+ assert.equal((await snap(LOCK)).data().state,'review');
+});
+test('Admin emulator: unknown statistics subcollection prevents parent deletion',async()=>{
+ const root='playerStats/'+A,child=root+'/unknown/fixture';
+ await seed([[root,{}],[child,{fixture:true}]]);
+ const clock=()=>NOW,lease=await start(clock);
+ await runToReview(lease.workerToken,clock);
+ assert.deepEqual(await statsRoot.removeEmptyStatsRoot(db,A),{deleted:false,reviewRequired:true,reason:'subcollections-present'});
+ assert.equal((await snap(root)).exists,true);
+ assert.equal((await snap(child)).exists,true);
+});
+test('Admin emulator: unknown descendants below missing statistics parent require review',async()=>{
+ const root='playerStats/'+A,child=root+'/unknown/fixture/nested/leaf';
+ await seed([[child,{fixture:true}]]);
+ const clock=()=>NOW,lease=await start(clock);
+ await runToReview(lease.workerToken,clock);
+ assert.equal((await snap(root)).exists,false);
+ assert.deepEqual(await statsRoot.removeEmptyStatsRoot(db,A),{deleted:false,reviewRequired:true,reason:'subcollections-present'});
+ assert.equal((await snap(child)).exists,true);
+});
+test('Admin emulator: premature statistics cleanup is refused without deletion',async()=>{
+ const root='playerStats/'+A;
+ await seed([[root,{}]]);
+ await assert.rejects(statsRoot.removeEmptyStatsRoot(db,A),/Cleanup review required/);
+ await start(()=>NOW);
+ await assert.rejects(statsRoot.removeEmptyStatsRoot(db,A),/Cleanup review required/);
+ assert.equal((await snap(root)).exists,true);
+});
+test('Admin emulator: newly discovered game prevents statistics parent removal',async()=>{
+ const root='playerStats/'+A,child=root+'/games/late-fixture';
+ await seed([[root,{}]]);
+ const clock=()=>NOW,lease=await start(clock);
+ await runToReview(lease.workerToken,clock);
+ // Deliberately simulate an administrative write bypassing the normal barrier.
+ await seed([[child,{}]]);
+ const result=await statsRoot.removeEmptyStatsRoot(db,A);
+ assert.equal(result.deleted,false);assert.equal(result.reviewRequired,true);
+ assert.equal((await snap(root)).exists,true);
+ assert.equal((await snap(child)).exists,true);
 });
