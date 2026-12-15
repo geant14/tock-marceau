@@ -928,8 +928,10 @@ function showAccountPrivacy(){
  safetyNode('p','Une suppression peut entraîner la perte de ton profil, de tes statistiques, de tes amis et de ta place dans les salons. Certains renseignements partagés ou nécessaires à la sécurité peuvent nécessiter une révision. Effacer les données du navigateur ou se déconnecter ne supprime pas le compte en ligne.',body);
  safetyNode('p','Si tu joues en mode invité, garde ta session jusqu’à ce que le responsable puisse vérifier ta demande. Ne communique jamais ton mot de passe ni un code de transfert.',body);
  const link=safetyNode('a','Préparer un courriel de demande',body);
- link.href='mailto:jeandavidmarceau@gmail.com?subject='+encodeURIComponent('Tock Marceau — demande de confidentialité')+'&body='+encodeURIComponent('Bonjour,\\n\\nJe souhaite obtenir de l’aide concernant mes renseignements ou demander la suppression de mon compte Tock Marceau. Merci de m’indiquer comment vérifier mon identité de façon sécuritaire.\\n\\nMerci!');
+ link.href='mailto:jeandavidmarceau@gmail.com?subject='+encodeURIComponent('Tock Marceau — demande de confidentialité')+'&body='+encodeURIComponent('Bonjour,\n\nJe souhaite obtenir de l’aide concernant mes renseignements ou demander la suppression de mon compte Tock Marceau. Merci de m’indiquer comment vérifier mon identité de façon sécuritaire.\n\nMerci!');
  link.style.display='inline-block';link.style.padding='12px 0';link.style.overflowWrap='anywhere';
+ link.style.color='#f3c77d';link.style.textDecoration='underline';
+ safetyNode('p','Si le lien ne s’ouvre pas, écris directement à jeandavidmarceau@gmail.com.',body);
  safetyNode('p','Le lien ouvre ton application de courriel. Tu peux modifier le message avant de l’envoyer. Aucune demande n’est envoyée et aucune donnée n’est effacée automatiquement.',body);
  status.textContent='Service en bêta privée · Traitement manuel des demandes.';
 }
