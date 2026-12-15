@@ -18,6 +18,16 @@ async function verifyAccountCleanup(db,documentId,uid,{limit=500,pageSize=100}={
  const before=await ref.get(),state=before.exists?before.data():null;
  if(!reviewed(state))throw Error('Cleanup not ready for verification');
  const audit=await auditAccount(db,documentId,uid,{limit,pageSize});
+ // Inspect every known owned root, including absent parent documents.
+ // A collection name alone is sufficient to block clearance. Do not expose
+ // paths or attempt to enumerate/delete unknown descendants here.
+ let rootsWithSubcollections=0;
+ for(const name of Object.keys(audit.own)){
+  const children=await db.collection(name).doc(uid).listCollections();
+  if(!Array.isArray(children)||children.some(c=>!c||typeof c.id!=='string'||!c.id))
+   throw Error('Invalid subcollection inventory');
+  if(children.length)rootsWithSubcollections++;
+ }
  const after=await ref.get(),current=after.exists?after.data():null;
  // Real Firestore snapshot update times detect intervening changes, including
  // a transition away from review and back. Fail closed if unavailable.
@@ -27,8 +37,8 @@ async function verifyAccountCleanup(db,documentId,uid,{limit=500,pageSize=100}={
  const remainingOwn=Object.values(audit.own).filter(Boolean).length;
  const r=audit.references;
  const remainingReferences=r.rooms+r.views+r.friendCodes+r.socialDocuments+r.blockDocuments+r.moderationReports+r.ownGames;
- const knownRecordsClear=audit.scanComplete===true&&remainingOwn===0&&remainingReferences===0;
- return {scanComplete:audit.scanComplete,knownRecordsClear,remainingOwn,remainingReferences,
+ const knownRecordsClear=audit.scanComplete===true&&remainingOwn===0&&remainingReferences===0&&rootsWithSubcollections===0;
+ return {scanComplete:audit.scanComplete,knownRecordsClear,remainingOwn,remainingReferences,rootsWithSubcollections,
   invalidRooms:r.invalidRooms,moderationReports:r.moderationReports,
   reviewFlags:{inventory:state.checkpoint.inventoryReview,sharedHistory:state.checkpoint.sharedHistoryReview,executor:state.checkpoint.executorReview},
   fullErasureVerified:false,authDeletionAuthorized:false,manualReviewRequired:true};

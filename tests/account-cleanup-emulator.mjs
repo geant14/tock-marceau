@@ -171,6 +171,11 @@ test('Admin emulator: unknown descendants below missing statistics parent requir
  assert.equal((await snap(root)).exists,false);
  assert.deepEqual(await statsRoot.removeEmptyStatsRoot(db,A),{deleted:false,reviewRequired:true,reason:'subcollections-present'});
  assert.equal((await snap(child)).exists,true);
+ const report=await verifyAccountCleanup(db,FieldPath.documentId(),A);
+ assert.equal(report.remainingOwn,0);
+ assert.equal(report.rootsWithSubcollections,1);
+ assert.equal(report.knownRecordsClear,false);
+ assert.equal(report.authDeletionAuthorized,false);
 });
 test('Admin emulator: premature statistics cleanup is refused without deletion',async()=>{
  const root='playerStats/'+A;

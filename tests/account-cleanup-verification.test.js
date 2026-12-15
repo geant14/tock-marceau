@@ -25,7 +25,7 @@ function fixture(data={},options={}){
      return {exists:value!==null,data:()=>structuredClone(value),updateTime:options.noStamp?undefined:stamp(first?1:options.changed?2:1)};
     }
     return rows.find(r=>r.id===id)||{exists:false,data:()=>undefined};
-   },collection(name){return query(key+'/'+id+'/'+name);}};}
+   },async listCollections(){reads.push({key,id,subcollections:true});if(key===options.failCollections)throw Error('fixture subcollection failure');return options.children?.[key+'/'+id]||[];},collection(name){return query(key+'/'+id+'/'+name);}};}
   };
  }
  const db={collection:name=>query(name),collectionGroup:name=>query('group:'+name),
@@ -36,7 +36,7 @@ test('Verification: empty known records never authorize Auth deletion or claim f
  const f=fixture();
  const report=await f.run();
  assert.deepEqual(report,{scanComplete:true,knownRecordsClear:true,remainingOwn:0,remainingReferences:0,
-  invalidRooms:0,moderationReports:0,reviewFlags:{inventory:false,sharedHistory:false,executor:false},
+  rootsWithSubcollections:0,invalidRooms:0,moderationReports:0,reviewFlags:{inventory:false,sharedHistory:false,executor:false},
   fullErasureVerified:false,authDeletionAuthorized:false,manualReviewRequired:true});
  assert.equal(f.reads[0].key,'accountDeletionLocks');assert.equal(f.reads.at(-1).key,'accountDeletionLocks');
 });
@@ -101,4 +101,17 @@ test('Verification: read failures and invalid identity do not produce success re
  await assert.rejects(f.run(),/fixture read failure/);
  const g=fixture();for(const uid of ['',null,'a/b','..','a'.repeat(129)])await assert.rejects(g.run({},uid),/Invalid account identity/);
  assert.deepEqual(g.reads,[]);
+});
+
+test('Verification: orphan descendants in owned roots prevent clearance even without parent documents',async()=>{
+ const f=fixture({},{children:{['playerStats/'+UID]:[{id:'unknown'}],['profiles/'+UID]:[{id:'private'}]}});
+ const r=await f.run();
+ assert.equal(r.remainingOwn,0);assert.equal(r.remainingReferences,0);
+ assert.equal(r.rootsWithSubcollections,2);assert.equal(r.knownRecordsClear,false);
+ assert.equal(r.authDeletionAuthorized,false);
+ assert.ok(!JSON.stringify(r).includes('unknown'));
+});
+test('Verification: descendant inventory failure or malformed result fails closed',async()=>{
+ await assert.rejects(fixture({},{failCollections:'profiles'}).run(),/fixture subcollection failure/);
+ await assert.rejects(fixture({},{children:{['playerStats/'+UID]:[{}]}}).run(),/Invalid subcollection inventory/);
 });
