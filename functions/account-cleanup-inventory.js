@@ -8,7 +8,7 @@ const {roomReferences}=require('./account-audit');
 const {planAccountDocument}=require('./account-data-cleanup');
 const MAX_PAGE=20;
 const STAGES=Object.freeze(['rooms','views','friendCodes','social','playerBlocks','moderationReports','ownGames','ownDocuments']);
-const OWN=Object.freeze(['profiles','social','presence','playerBlocks','moderationRate','playerStats']);
+const OWN=Object.freeze(['profiles','social','presence','playerBlocks','moderationRate','playerStats','accountPrivacyRequests']);
 const segment=s=>typeof s==='string'&&s.length>0&&!s.includes('/')&&s!=='.'&&s!=='..';
 const roomCode=s=>typeof s==='string'&&/^[A-HJ-NP-Z2-9]{8}$/.test(s);
 function validPath(path,stage,uid){

@@ -1,7 +1,7 @@
 'use strict';
 // Pure document-level deletion plan. No database or Auth calls.
 // Apply only under a verified account-deletion lock, with fresh transactional reads.
-const DIRECT=new Set(['profiles','presence','moderationRate','social','playerBlocks']);
+const DIRECT=new Set(['profiles','presence','moderationRate','social','playerBlocks','accountPrivacyRequests']);
 const validSegment=s=>typeof s==='string'&&s.length>0&&s!=='..'&&s!=='.'&&!s.includes('/');
 const none=()=>({action:'none'});
 const remove=()=>({action:'delete'});

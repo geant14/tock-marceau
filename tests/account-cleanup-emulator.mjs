@@ -78,6 +78,7 @@ test('Admin emulator: real SDK transactions, deleted cursor, orphan view and fin
   [ROOT,{json:JSON.stringify(r),activeUids:[A,B],finishedUids:[],updatedAt:new Date(NOW-1000)}],
   [ROOT+'/views/'+A,{json:'old'}],['rooms/ABCDEFGJ/views/'+A,{json:'orphan'}],
   ['profiles/'+A,{nickname:'Owner'}],['profiles/'+B,{nickname:'Other'}],
+  ['accountPrivacyRequests/'+A,{reference:'fixture-a'}],['accountPrivacyRequests/'+B,{reference:'fixture-b'}],
   ['social/'+B,{edges:[{uid:A},{uid:'third'}],invites:[{from:A}]}],
   ['playerBlocks/'+B,{entries:[{uid:A},{uid:'third'}]}],
   ['playerStats/'+A+'/games/local-a',{outcome:'win'}]
@@ -88,9 +89,10 @@ test('Admin emulator: real SDK transactions, deleted cursor, orphan view and fin
  const clock=()=>NOW,lease=await start(clock);
  const outcomes=await runToReview(lease.workerToken,clock);
  assert.ok(outcomes.filter(x=>x.stage==='friendCodes').length>=2);
- for(const path of [ROOT+'/views/'+A,'rooms/ABCDEFGJ/views/'+A,'profiles/'+A,'friendCodes/00','friendCodes/20','playerStats/'+A+'/games/local-a'])
+ for(const path of [ROOT+'/views/'+A,'rooms/ABCDEFGJ/views/'+A,'profiles/'+A,'accountPrivacyRequests/'+A,'friendCodes/00','friendCodes/20','playerStats/'+A+'/games/local-a'])
   assert.equal((await snap(path)).exists,false,path);
  assert.equal((await snap('profiles/'+B)).data().nickname,'Other');
+ assert.equal((await snap('accountPrivacyRequests/'+B)).data().reference,'fixture-b');
  assert.deepEqual((await snap('social/'+B)).data(),{edges:[{uid:'third'}],invites:[]});
  assert.deepEqual((await snap('playerBlocks/'+B)).data().entries,[{uid:'third'}]);
  const afterRoom=JSON.parse((await snap(ROOT)).data().json);

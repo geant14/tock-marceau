@@ -1,7 +1,7 @@
 'use strict';
 // Administrative read-only inventory. No client endpoint, no writes, no raw identifiers in output.
 const PROJECT='tock-marceau';
-const ownCollections=['profiles','social','presence','playerBlocks','moderationRate','playerStats'];
+const ownCollections=['profiles','social','presence','playerBlocks','moderationRate','playerStats','accountPrivacyRequests'];
 const array=v=>Array.isArray(v)?v:[];
 const {planAccountDocument}=require('./account-data-cleanup');
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);

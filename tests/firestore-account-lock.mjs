@@ -25,7 +25,7 @@ beforeEach(async()=>{
  await env.clearFirestore();
  await seed([[ROOT,{json:'private-root'}],[VIEW+A,{json:'alice-view'}],[VIEW+B,{json:'bob-view'}],
  ['profiles/'+A,{nickname:'Alice'}],['playerStats/'+A+'/games/game',{outcome:'win'}],
- ['social/'+A,{edges:[]}],['moderationReports/report',{targetUid:A}]]);
+ ['social/'+A,{edges:[]}],['moderationReports/report',{targetUid:A}],['accountPrivacyRequests/'+A,{reference:'fixture-private'}]]);
 });
 after(async()=>{if(env)await env.cleanup();});
 
@@ -66,7 +66,7 @@ test('Firestore: direct writes to private views and room roots are denied',async
 });
 test('Firestore: client cannot read private roots, profiles, social records or statistics',async()=>{
  const db=client(A);
- for(const path of [ROOT,'profiles/'+A,'social/'+A,'playerStats/'+A+'/games/game','moderationReports/report'])
+ for(const path of [ROOT,'profiles/'+A,'social/'+A,'playerStats/'+A+'/games/game','moderationReports/report','accountPrivacyRequests/'+A])
   await assertFails(getDocFromServer(doc(db,path)));
 });
 test('Firestore: no client can create, inspect, modify or remove deletion locks',async()=>{

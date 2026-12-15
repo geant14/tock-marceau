@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const {planAccountDocument:plan}=require('../functions/account-data-cleanup');
 const UID='fixture-target',OTHER='fixture-other',THIRD='fixture-third';
 test('direct account-owned documents are selected for deletion only for the exact UID',()=>{
- for(const collection of ['profiles','presence','moderationRate','social','playerBlocks']){
+ for(const collection of ['profiles','presence','moderationRate','social','playerBlocks','accountPrivacyRequests']){
   assert.deepEqual(plan(collection+'/'+UID,{},UID),{action:'delete'});
   assert.deepEqual(plan(collection+'/'+OTHER,{},UID),{action:'none'});
  }

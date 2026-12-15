@@ -4,7 +4,7 @@
 const {planAccountDocument}=require('./account-data-cleanup');
 const {COLLECTION}=require('./account-deletion-lock');
 const MAX_BATCH=20;
-const OWN=new Set(['profiles','presence','moderationRate']);
+const OWN=new Set(['profiles','presence','moderationRate','accountPrivacyRequests']);
 const SCAN=new Set(['social','playerBlocks','friendCodes','moderationReports']);
 const segment=s=>typeof s==='string'&&s.length>0&&s!=='.'&&s!=='..'&&!s.includes('/');
 function eligible(path,uid){

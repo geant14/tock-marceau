@@ -28,6 +28,7 @@ test('account audit counts direct and reverse references without exposing identi
   playerBlocks:[doc(UID,{entries:[{uid:OTHER}]}),doc(OTHER,{entries:[{uid:UID,name:'fixture-display-name'}]})],
   moderationRate:[doc(UID,{count:1})],
   playerStats:[doc(UID,{})],
+  accountPrivacyRequests:[doc(UID,{reference:'fixture-private-reference'}),doc(OTHER,{reference:'fixture-other-reference'})],
   rooms:[room('fixture-lobby',{seats:[{uid:UID},...seats().slice(1)]}),room('fixture-closed',{closed:{},game:{win:null},statSeats:[{uid:UID}]}),room('fixture-index-only',{}, {finishedUids:[UID]}),room('fixture-unrelated')],
   'group:views':[doc(UID,{json:'private'}),doc(OTHER,{}),doc(UID,{json:'orphaned view'})],
   friendCodes:[doc('fixture-code',{uid:UID}),doc('fixture-orphaned-code',{uid:UID}),doc('fixture-other-code',{uid:OTHER})],
@@ -36,7 +37,7 @@ test('account audit counts direct and reverse references without exposing identi
  });
  const r=await auditAccount(db,FIELD,UID,{pageSize:2,limit:20});
  assert.equal(r.mode,'read-only');assert.equal(r.scanComplete,true);assert.equal(r.fullErasureInventory,false);
- assert.deepEqual(r.own,{profiles:true,social:true,presence:true,playerBlocks:true,moderationRate:true,playerStats:true});
+ assert.deepEqual(r.own,{profiles:true,social:true,presence:true,playerBlocks:true,moderationRate:true,playerStats:true,accountPrivacyRequests:true});
  assert.deepEqual(r.references,{rooms:3,closedRooms:1,startedRooms:1,invalidRooms:0,views:2,friendCodes:2,socialDocuments:2,blockDocuments:1,moderationReports:3,ownGames:2});
  assert.equal(r.scans.views.scanned,3);assert.equal(r.scans.social.scanned,4);
  assert.ok(!JSON.stringify(r).includes('fixture-'));assert.ok(!JSON.stringify(r).includes('private'));

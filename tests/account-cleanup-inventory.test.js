@@ -78,10 +78,10 @@ test('Inventory: own games are scoped to the requested account only',async()=>{
  assert.deepEqual((await f.read('ownGames')).items,['a','b'].map(x=>({kind:'document',path:base+x})));
 });
 test('Inventory: direct documents include only existing owned roots and defer stats parent deletion',async()=>{
- const f=fixture({['profiles/'+UID]:{},['playerStats/'+UID]:{},['presence/'+OTHER]:{}});
+ const f=fixture({['profiles/'+UID]:{},['playerStats/'+UID]:{},['presence/'+OTHER]:{},['accountPrivacyRequests/'+UID]:{},['accountPrivacyRequests/'+OTHER]:{}});
  const p=await f.read('ownDocuments');
- assert.equal(p.scanned,6);assert.equal(p.done,true);assert.equal(p.nextCursor,null);
- assert.deepEqual(p.items,[{kind:'document',path:'profiles/'+UID},{kind:'review',path:'playerStats/'+UID,reason:'verify-empty-statistics-subcollections'}]);
+ assert.equal(p.scanned,7);assert.equal(p.done,true);assert.equal(p.nextCursor,null);
+ assert.deepEqual(p.items,[{kind:'document',path:'profiles/'+UID},{kind:'review',path:'playerStats/'+UID,reason:'verify-empty-statistics-subcollections'},{kind:'document',path:'accountPrivacyRequests/'+UID}]);
  assert.equal(f.reads.every(x=>x.type==='direct'&&x.path.endsWith('/'+UID)),true);
 });
 test('Inventory: invalid stage, cursor and page bounds fail before database access',async()=>{
