@@ -485,7 +485,7 @@ function showLocalSetup(m){
 function chooseLocalMode(m){if(!Object.hasOwn(localModes,m))return;localMode=m;writeLocal('tock-local-mode-v1',m);document.querySelectorAll('[data-local-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.localMode===m)));$('localDifficulty').hidden=m==='local';}
 function beginLocalSetup(){writeLocal('tock-local-mode-v1',localMode);fresh(localMode);}
 function leaveLocalSetup(){captureNames();savePrefs();showStart();}
-function showHomeSettings(){if(onlineBusy||onlineView||botAnimation||dealAnimation)return;clearTimeout(botTimer);onlineScreen='homeSettings';onlineOverlay('<div class="eyebrow">Préférences</div><h1>Réglages</h1><div class="sectiontitle">Thème du plateau</div>'+homeThemes()+'<label class="online-label">Vitesse des animations<select class="online-choice" onchange="setSpeed(this.value)">'+[['normal','Normale'],['fast','Rapide'],['instant','Instantanée']].map(([k,v])=>'<option value="'+k+'" '+(speed===k?'selected':'')+'>'+v+'</option>').join('')+'</select></label><button class="mode" onclick="showAccountPrivacy()">Confidentialité et compte<small>Mes données et demandes de suppression</small></button><button class="resume-btn" onclick="showStart()">Retour au menu</button>');}
+function showHomeSettings(){if(onlineBusy||onlineView||botAnimation||dealAnimation)return;clearTimeout(botTimer);onlineScreen='homeSettings';onlineOverlay('<div class="eyebrow">Préférences</div><h1>Réglages</h1><div class="sectiontitle">Thème du plateau</div>'+homeThemes()+'<label class="online-label">Vitesse des animations<select class="online-choice" onchange="setSpeed(this.value)">'+[['normal','Normale'],['fast','Rapide'],['instant','Instantanée']].map(([k,v])=>'<option value="'+k+'" '+(speed===k?'selected':'')+'>'+v+'</option>').join('')+'</select></label><button class="mode" onclick="showAccountPrivacy()">Confidentialité et compte<small>Mes données et demandes de suppression</small></button><button class="mode" onclick="showBetaFeedback()">Donner mon avis<small>Problème, suggestion ou règle du jeu</small></button><button class="resume-btn" onclick="showStart()">Retour au menu</button>');}
 function resume(){if(tutorial){onlineScreen='tutorial';hideOverlay();render();return;}onlineScreen='';if(onlineView){if(onlineView.game){resumeOnline();}else showOnlineLobby();return;}hideOverlay();if(pendingDeal){pendingDeal=false;deal();return;}if(S){selected=-1;filter=null;options=[];splitPick=null;S.revealed=mode==='solo'||!S.humans.includes(S.turn);render();}if(S&&S.win===null&&!S.humans.includes(S.turn)){clearTimeout(botTimer);botTimer=setTimeout(botPlay,BOT_PACE.think);}}
 
 
@@ -916,6 +916,25 @@ function safetyIdentity(uid){return safetyPermanent()&&accountUser.uid===uid;}
 function safetyLock(d,flag){d.querySelectorAll('button,select').forEach(x=>x.disabled=flag);}
 function safetyTargetValid(ctx,t){
  const v=onlineView,s=v?.seats?.[t.seat];return safetyIdentity(ctx.uid)&&onlineGeneration===ctx.gen&&v?.code===ctx.code&&(v.matchNo||1)===ctx.matchNo&&!v.closed&&t.seat!==v.seat&&s?.kind!=='bot'&&s?.ref===t.ref;
+}
+function showBetaFeedback(){
+ if(onlineBusy||onlineView)return;
+ const {body,status}=makeSafetyDialog('Donner mon avis');
+ safetyNode('p','Aide-nous à améliorer Tock Marceau pendant la bêta. Choisis le sujet de ton commentaire.',body);
+ const topics=[
+  ['Problème technique','Décris le problème, les étapes pour le reproduire et ton type d’appareil.'],
+  ['Suggestion d’amélioration','Qu’est-ce qui rendrait le jeu plus agréable ou plus simple?'],
+  ['Règlement du jeu','Quelle règle ou situation de jeu veux-tu clarifier?']
+ ];
+ for(const [topic,prompt] of topics){
+  const p=safetyNode('p',null,body);
+  const link=safetyNode('a',topic,p);
+  link.href='mailto:jeandavidmarceau@gmail.com?subject='+encodeURIComponent('Tock Marceau — '+topic)+'&body='+encodeURIComponent('Bonjour,\n\n'+prompt+'\n\nMerci!');
+  link.style.color='#f3c77d';link.style.display='inline-block';link.style.padding='8px 0';link.style.textDecoration='underline';
+ }
+ safetyNode('p','Les liens ouvrent ton application de courriel. Aucun message n’est envoyé automatiquement. N’inclus pas de mot de passe, de code de transfert ou de renseignements privés sur un autre joueur.',body);
+ safetyNode('p','Tu peux aussi écrire directement à jeandavidmarceau@gmail.com.',body);
+ status.textContent='Merci de participer à la bêta!';
 }
 function showAccountPrivacy(){
  if(onlineBusy||onlineView)return;
