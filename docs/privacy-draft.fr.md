@@ -67,7 +67,7 @@ Ces mesures réduisent les risques mais ne garantissent pas une sécurité absol
 
 Le jeu est conçu pour être accessible aux familles. Avant une ouverture publique, il faut mettre en place un parcours adapté aux jeunes joueurs.
 
-Décision pour le lancement initial : réserver les fonctions en ligne aux personnes de 14 ans ou plus, y compris en mode invité. Le jeu local et le tutoriel restent accessibles à tous les âges sans compte. Un accès en ligne pour les moins de 14 ans nécessiterait un mécanisme approprié de consentement parental. L'interface demande une autodéclaration avant l'authentification, sans date de naissance; elle conserve seulement la confirmation pour la session du navigateur. Ce mécanisme ne vérifie pas indépendamment l'âge et n'est pas encore imposé côté serveur.
+Décision pour le lancement initial : réserver les fonctions en ligne aux personnes de 14 ans ou plus, y compris en mode invité. Le jeu local et le tutoriel restent accessibles à tous les âges sans compte. Un accès en ligne pour les moins de 14 ans nécessiterait un mécanisme approprié de consentement parental. L'interface demande une autodéclaration avant l'authentification, sans date de naissance; elle conserve seulement la confirmation pour la session du navigateur. Ce mécanisme ne vérifie pas indépendamment l'âge. Le code serveur candidat exige une confirmation explicite dans les requêtes ordinaires du jeu, sans créer de dossier d'âge; il reste à déployer. Les vues Firestore déjà autorisées et l'authentification directe ne constituent pas une vérification de l'âge.
 
 ## 8. Tes droits et tes demandes
 

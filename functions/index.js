@@ -194,6 +194,8 @@ function consumeRate(uid,bucket,limit,now=Date.now()){
 function validateRequest(uid,d){
  if(!d||typeof d!=='object'||Array.isArray(d)||typeof d.op!=='string'||!allowedOps.has(d.op))fail('invalid-argument','Action inconnue.');
  if(Buffer.byteLength(JSON.stringify(d),'utf8')>4096)fail('invalid-argument','Requête trop volumineuse.');
+ // Self-declaration only: no birth date, stored age record, or independent age verification.
+ if(d.ageConfirmed!==true)fail('failed-precondition','Confirme que tu as 14 ans ou plus. Actualise le jeu au besoin.');
  consumeRate(uid,'all',180);
  const policy=limitedOps[d.op];if(policy)consumeRate(uid,policy[0],policy[1]);
 }

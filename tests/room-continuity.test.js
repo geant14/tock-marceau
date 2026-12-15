@@ -39,7 +39,7 @@ function fixture(n=4){
   throw Error('Unexpected module '+n);
  },mod.exports,Clock,Buffer);
  const state=()=>JSON.parse(docs.get(roomKey).json);
- const call=(uid,op,extra={},provider='password')=>mod.exports.room({auth:uid?{uid,token:{firebase:{sign_in_provider:provider}}}:null,data:{op,code,rev:state().rev,matchNo:state().matchNo,...extra}});
+ const call=(uid,op,extra={},provider='password')=>mod.exports.room({auth:uid?{uid,token:{firebase:{sign_in_provider:provider}}}:null,data:{op,code,rev:state().rev,matchNo:state().matchNo,ageConfirmed:true,...extra}});
  const change=fn=>{const x=state();fn(x);docs.set(roomKey,{...docs.get(roomKey),json:JSON.stringify(x)});};
  return {call,state,docs,change,advance:ms=>{now+=ms;}};
 }
@@ -335,4 +335,14 @@ test('Account lock: unrelated caller retains ordinary read access',async()=>{
 });
 test('Account lock: unauthenticated caller remains rejected',async()=>{
  const f=fixture();await reject(()=>f.call(null,'get'),'unauthenticated');
+});
+
+test('Online age declaration: missing or nonboolean confirmation denies ordinary callable access',async()=>{
+ const f=fixture();
+ for(const provider of ['password','anonymous']){
+  for(const ageConfirmed of [undefined,false,'true',1,null]){
+   await reject(()=>f.call('u1','get',{ageConfirmed},provider),'failed-precondition');
+  }
+ }
+ assert.equal((await f.call('u1','get',{},'anonymous')).seat,1);
 });
