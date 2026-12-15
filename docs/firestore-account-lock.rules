@@ -1,0 +1,19 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Candidate for account deletion. Test in the emulator before deployment.
+    // A lock in ANY state denies access, including completed or malformed locks.
+    match /rooms/{room}/views/{uid} {
+      allow get: if request.auth != null
+                && request.auth.uid == uid
+                && !exists(/databases/$(database)/documents/accountDeletionLocks/$(uid));
+      allow list, write: if false;
+    }
+
+    // Includes profiles, social data, room roots, statistics and deletion locks.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
