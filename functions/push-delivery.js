@@ -30,4 +30,14 @@ async function deliver(events,{db,send,now=Date.now()}){
  }));
  return outcomes.reduce((n,r)=>n+(r.status==='fulfilled'?r.value:0),0);
 }
-module.exports={changeDevices,messages,deliver,KINDS,MAX_AGE,bindingOk};
+// Diagnostic for an explicit test, with no token, uid or raw error returned.
+const safeCode=e=>{const c=e?.code;return ['messaging/registration-token-not-registered','messaging/invalid-registration-token','messaging/mismatched-credential','messaging/third-party-auth-error','messaging/authentication-error','messaging/invalid-argument','messaging/server-unavailable','messaging/internal-error','messaging/quota-exceeded','messaging/message-rate-exceeded'].includes(c)?c:'fcm-unavailable';};
+async function testDelivery(e,{db,send,now=Date.now()}){
+ try{
+  const [lock,p]=await Promise.all([db.collection('accountDeletionLocks').doc(e.uid).get(),db.collection('profiles').doc(e.uid).get()]);
+  if(lock.exists||!p.exists)return {accepted:0,reason:'account-unavailable'};
+  const m=messages(e,p.data(),now)[0];if(!m)return {accepted:0,reason:'device-not-registered'};
+  try{await send(m);return {accepted:1};}catch(err){return {accepted:0,reason:safeCode(err)};}
+ }catch(_){return {accepted:0,reason:'server-unavailable'};}
+}
+module.exports={changeDevices,messages,deliver,testDelivery,KINDS,MAX_AGE,bindingOk};

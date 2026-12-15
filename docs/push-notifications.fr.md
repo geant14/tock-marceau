@@ -16,3 +16,6 @@ Documentation : https://firebase.google.com/docs/cloud-messaging/web/get-started
 
 ## Intégration bêta
 Clé VAPID publique intégrée. Réglages > Notifications push : activer, sélectionner les catégories, tester, désactiver. Le test FCM cible uniquement la liaison de l'appareil connecté. L'acceptation FCM n'est pas une preuve de réception. Jusqu'à quatre appareils par profil, expiration 30 jours; renouvellement manuel. Envoi après transaction, sans garantie de livraison et sans nouvelle collection. Déconnexion révoque la liaison locale; un échec de révocation serveur laisse une entrée expirante. Le transport ne doit pas faire échouer un coup validé. Tester les permissions et changements de compte sur appareils réels avant lancement. Déployer functions:room séparément.
+
+## 0.37.1 — diagnostic
+Le test local valide l’affichage sans envoi FCM. Le test réseau indique un motif d’échec borné, sans jeton ni identifiant. L’écoute au premier plan est rétablie après reconnexion et avant un test; le service worker en attente peut être activé depuis les réglages. La réception réelle reste à confirmer.

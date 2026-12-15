@@ -233,8 +233,7 @@ if(['pushRegister','pushRemove','pushTest'].includes(d.op)){
  if(!permanent)fail('permission-denied','Compte permanent nécessaire.');
  if(d.op==='pushTest'){
   if(!require('./push-delivery').bindingOk(d.binding))fail('invalid-argument','Appareil invalide.');
-  const accepted=await deliverPush([{kind:'test',uid,binding:d.binding,key:'test:'+randomBytes(16).toString('hex')}]);
-  return {accepted};
+  return require('./push-delivery').testDelivery({kind:'test',uid,binding:d.binding,key:'test:'+randomBytes(16).toString('hex')},{db,send:m=>require('firebase-admin/messaging').getMessaging().send(m)});
  }
  await db.runTransaction(async tx=>{
   await guardAccountWrites(tx,[uid]);const ref=profileRef(uid),snap=await tx.get(ref),profile=snap.data();

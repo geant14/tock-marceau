@@ -1,7 +1,7 @@
 'use strict';
 // Cache only the public game shell. No account data or API responses.
 const PREFIX='tock-marceau-shell-';
-const CACHE=PREFIX+'v3';
+const CACHE=PREFIX+'v4';
 const ROOT=new URL(self.registration.scope);
 const INDEX=new URL('index.html',ROOT).href;
 const ASSETS=['manifest.webmanifest','icons/tock-192.png','icons/tock-512.png','icons/tock-180.png'].map(p=>new URL(p,ROOT).href);
@@ -41,7 +41,7 @@ self.addEventListener('notificationclick',event=>{
  event.stopImmediatePropagation();event.notification.close();
  event.waitUntil((async()=>{const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});const win=windows.find(w=>w.url===ROOT.href||w.url===INDEX);if(win)await win.focus();else await self.clients.openWindow(ROOT.href);})());
 });
-self.addEventListener('message',event=>{if(event.data==='tock-push-probe')event.ports?.[0]?.postMessage(pushReady?'tock-push-ready':'unavailable');});
+self.addEventListener('message',event=>{if(event.data==='tock-push-activate')event.waitUntil(self.skipWaiting());if(event.data==='tock-push-probe')event.ports?.[0]?.postMessage(pushReady?'tock-push-ready':'unavailable');});
 try{
  importScripts('https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js','https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging-compat.js');
  firebase.initializeApp({
