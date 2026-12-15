@@ -53,7 +53,7 @@ Informations des prestataires :
 
 Les salons jamais commencés peuvent être supprimés automatiquement après 48 heures sans activité enregistrée, sous réserve des vérifications de sécurité et des limites de traitement quotidiennes.
 
-Les parties commencées, terminées et fermées ne font pas encore l'objet de ce nettoyage automatique. Les comptes, profils, statistiques, données sociales et signalements sont conservés séparément. Les durées définitives de conservation de ces données doivent être établies avant le lancement public, en fonction de leur nécessité et des obligations applicables.
+Les parties commencées, terminées et fermées ne font pas encore l'objet de ce nettoyage automatique. Le calendrier opérationnel approuvé le 14 décembre 2026 prévoit la conservation du profil, des amis et des statistiques personnelles jusqu'à la suppression du compte, celle des parties terminées pendant 30 jours et une révision des parties abandonnées ou inactives après 30 jours. Les signalements non résolus sont conservés jusqu'à leur résolution; les signalements résolus doivent être détruits après 90 jours, sauf nécessité justifiée. Ces durées ne sont pas encore toutes appliquées automatiquement. Les modalités de destruction, les historiques partagés, les journaux, les sauvegardes et les exceptions restent à valider avant publication.
 
 La déconnexion, l'abandon d'une partie ou l'effacement des données du navigateur ne constituent pas une suppression complète du compte.
 
@@ -61,13 +61,13 @@ La déconnexion, l'abandon d'une partie ou l'effacement des données du navigate
 
 Le serveur valide les actions de jeu. Des vues de partie distinctes limitent les données accessibles à chaque participant. Les comptes permanents disposent de fonctions de blocage et de signalement; les messages de jeu sont limités à des réactions prédéfinies.
 
-Ces mesures réduisent les risques mais ne garantissent pas une sécurité absolue. Ne partage pas publiquement tes codes privés de salon ou de transfert.
+Les règles Firestore déployées refusent également l'accès direct aux vues privées lorsqu'un verrou de suppression existe. Le serveur applique des protections complémentaires. La procédure automatique de suppression de compte n'est pas activée. Ces mesures réduisent les risques mais ne garantissent pas une sécurité absolue. Ne partage pas publiquement tes codes privés de salon ou de transfert.
 
 ## 7. Jeunes joueurs
 
 Le jeu est conçu pour être accessible aux familles. Avant une ouverture publique, il faut mettre en place un parcours adapté aux jeunes joueurs.
 
-Décision pour le lancement initial : réserver les fonctions en ligne aux personnes de 14 ans ou plus, y compris en mode invité. Le jeu local et le tutoriel restent accessibles à tous les âges sans compte. Un accès en ligne pour les moins de 14 ans nécessiterait un mécanisme approprié de consentement parental. L'interface demande une autodéclaration avant l'authentification, sans date de naissance; elle conserve seulement la confirmation pour la session du navigateur. Ce mécanisme ne vérifie pas indépendamment l'âge. Le code serveur candidat exige une confirmation explicite dans les requêtes ordinaires du jeu, sans créer de dossier d'âge; il reste à déployer. Les vues Firestore déjà autorisées et l'authentification directe ne constituent pas une vérification de l'âge.
+Décision pour le lancement initial : réserver les fonctions en ligne aux personnes de 14 ans ou plus, y compris en mode invité. Le jeu local et le tutoriel restent accessibles à tous les âges sans compte. Un accès en ligne pour les moins de 14 ans nécessiterait un mécanisme approprié de consentement parental. L'interface demande une autodéclaration avant l'authentification, sans date de naissance; elle conserve seulement la confirmation pour la session du navigateur. Ce mécanisme ne vérifie pas indépendamment l'âge. Le serveur exige une confirmation explicite dans les requêtes ordinaires du jeu, sans créer de dossier d'âge. Cette protection est déployée; le test multijoueur en production a réussi après sa mise en service. Les vues Firestore déjà autorisées et l'authentification directe ne constituent pas une vérification de l'âge.
 
 ## 8. Tes droits et tes demandes
 
@@ -86,9 +86,9 @@ La date de mise à jour de la politique officielle sera indiquée et les changem
 - Exploitation à titre personnel et coordonnées du responsable confirmées le 14 décembre 2026. Réévaluer la politique si l'exploitant change; faire valider les obligations applicables avant publication.
 - Documenter les fournisseurs, les emplacements réels des données, les traitements hors Québec et l'évaluation des facteurs relatifs à la vie privée.
 - Vérifier les paramètres réels de Firebase et GitHub, la présence éventuelle d'outils de mesure et l'absence de publicité ou de suivi non nécessaire avant toute affirmation en ce sens.
-- Établir les durées de conservation et les règles de destruction pour chaque catégorie de données, y compris les journaux et les signalements.
+- Six durées de conservation approuvées le 14 décembre 2026 (voir account-retention-review.fr.md). Finaliser les modalités, les exceptions, les règles de destruction, la conservation des journaux et sauvegardes et les autres catégories; vérifier leur application réelle.
 - Mettre en place un processus d'accès, de rectification, de portabilité et de suppression complète de compte; inclure les données des invités et les références dans les salons, statistiques, relations et signalements, avec les exceptions justifiées.
-- Valider le parcours 14 ans et plus, y compris les invités, invitations directes et sessions existantes. L'autodéclaration côté interface n'est pas une protection serveur ni une preuve d'âge. Vérifier les accès directs et faire valider les obligations applicables avant le lancement public.
+- Valider le parcours 14 ans et plus, y compris les invités, invitations directes et sessions existantes. L'autodéclaration, même contrôlée côté serveur, n'est pas une preuve d'âge. Vérifier les accès directs et faire valider les obligations applicables avant le lancement public.
 - Documenter le traitement des incidents et la procédure de plainte.
 - Rendre la politique définitive accessible avant la connexion et depuis l'accueil du jeu; tester également sur téléphone.
 - Faire une validation juridique adaptée à la nature de l'exploitant et au territoire d'ouverture.
