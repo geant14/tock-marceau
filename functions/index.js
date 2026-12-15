@@ -8,6 +8,12 @@ const {init,apply,bot,names,chooseBotMove}=require('./engine');
 const continuity=require('./continuity');
 initializeApp();const db=getFirestore();
 const fail=(code,msg)=>{throw new HttpsError(code,msg)};
+// Guard is read inside the same transaction as each protected write.
+async function guardAccountWrites(tx,uids){
+ const {assertAccountsWritable}=require('./account-deletion-lock');
+ try{await assertAccountsWritable(tx,db,uids);}
+ catch(e){if(e.code==='failed-precondition')fail('failed-precondition','Ce compte est indisponible pour cette opération.');throw e;}
+}
 const name=x=>{const n=typeof x==='string'?x.normalize('NFC').trim().replace(/ +/g,' '):'';if(!n)return 'Joueur';if(!validNick(n))fail('invalid-argument','Choisis un nom de 2 à 16 caractères, sans caractères spéciaux.');return n;};
 const avatars=['comet','crown','shield','bolt','star','moon','clover','diamond'];
 const validNick=x=>typeof x==='string'&&x.length>=2&&x.length<=16&&/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} _'’\-]*$/u.test(x);
@@ -195,7 +201,11 @@ if(d.op==='profileGet'||d.op==='profileSave'){
  if(d.op==='profileGet')return {profile:cleanProfile((await profileRef.get()).data())};
  const nickname=typeof d.nickname==='string'?d.nickname.normalize('NFC').trim().replace(/ +/g,' '):'';
  if(!validNick(nickname)||!avatars.includes(d.avatar))fail('invalid-argument','Choisis un pseudo de 2 à 16 caractères et un avatar proposé.');
- const profile={nickname,avatar:d.avatar};await profileRef.set({...profile,updatedAt:new Date()},{merge:true});return {profile};
+ const profile={nickname,avatar:d.avatar};
+ await db.runTransaction(async tx=>{
+  await guardAccountWrites(tx,[uid]);
+  tx.set(profileRef,{...profile,updatedAt:new Date()},{merge:true});
+ });return {profile};
 }
 if(d.op==='statsGet'||d.op==='statsSync'){
  if(!permanent)fail('permission-denied','Connecte-toi avec un compte permanent.');
@@ -203,7 +213,10 @@ if(d.op==='statsGet'||d.op==='statsSync'){
  if(d.op==='statsSync'){
   if(d.ownerUid!==uid)fail('permission-denied','Le compte du résultat ne correspond pas au compte connecté.');
   const result=cleanLocalStat(d.result),ref=games.doc('local-'+result.id);
-  await db.runTransaction(async tx=>{if(!(await tx.get(ref)).exists)tx.set(ref,result);});return {ok:true,id:result.id};
+  await db.runTransaction(async tx=>{
+   await guardAccountWrites(tx,[uid]);
+   if(!(await tx.get(ref)).exists)tx.set(ref,result);
+  });return {ok:true,id:result.id};
  }
  const snap=await games.orderBy('at','desc').limit(501).get();return {games:snap.docs.slice(0,500).map(doc=>doc.data()),limited:snap.size>500};
 }
