@@ -28,3 +28,5 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Jouer dans un salon privé avec quatre invités
         run: node tests/live-multiplayer.mjs
+
+# On-demand verification following the age-confirmation server deployment.
