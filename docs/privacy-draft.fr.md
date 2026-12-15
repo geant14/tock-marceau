@@ -67,7 +67,7 @@ Ces mesures réduisent les risques mais ne garantissent pas une sécurité absol
 
 Le jeu est conçu pour être accessible aux familles. Avant une ouverture publique, il faut mettre en place un parcours adapté aux jeunes joueurs.
 
-Proposition : réserver les fonctions en ligne aux personnes de 14 ans ou plus, ou aux moins de 14 ans avec un mécanisme approprié de consentement parental préalable; maintenir le jeu local accessible sans création de compte. Cette proposition n'est pas encore une restriction technique appliquée par le jeu.
+Décision pour le lancement initial : réserver les fonctions en ligne aux personnes de 14 ans ou plus, y compris en mode invité. Le jeu local et le tutoriel restent accessibles à tous les âges sans compte. Un accès en ligne pour les moins de 14 ans nécessiterait un mécanisme approprié de consentement parental. L'interface demande une autodéclaration avant l'authentification, sans date de naissance; elle conserve seulement la confirmation pour la session du navigateur. Ce mécanisme ne vérifie pas indépendamment l'âge et n'est pas encore imposé côté serveur.
 
 ## 8. Tes droits et tes demandes
 
@@ -88,7 +88,7 @@ La date de mise à jour de la politique officielle sera indiquée et les changem
 - Vérifier les paramètres réels de Firebase et GitHub, la présence éventuelle d'outils de mesure et l'absence de publicité ou de suivi non nécessaire avant toute affirmation en ce sens.
 - Établir les durées de conservation et les règles de destruction pour chaque catégorie de données, y compris les journaux et les signalements.
 - Mettre en place un processus d'accès, de rectification, de portabilité et de suppression complète de compte; inclure les données des invités et les références dans les salons, statistiques, relations et signalements, avec les exceptions justifiées.
-- Définir la règle d'âge et le mécanisme de consentement parental, y compris l'accès invité, avant toute collecte en ligne auprès des mineurs concernés.
+- Valider le parcours 14 ans et plus, y compris les invités, invitations directes et sessions existantes. L'autodéclaration côté interface n'est pas une protection serveur ni une preuve d'âge. Vérifier les accès directs et faire valider les obligations applicables avant le lancement public.
 - Documenter le traitement des incidents et la procédure de plainte.
 - Rendre la politique définitive accessible avant la connexion et depuis l'accueil du jeu; tester également sur téléphone.
 - Faire une validation juridique adaptée à la nature de l'exploitant et au territoire d'ouverture.

@@ -61,6 +61,9 @@ async function session(i,room=null){
  page.on('dialog',d=>d.accept());
  await page.goto(room?URL+'?room='+room:URL,{waitUntil:'domcontentloaded'});
  if(!room)await page.evaluate(()=>openOnlineSetup());
+ const pageAge=page.getByRole('button',{name:'J’ai 14 ans ou plus',exact:true});
+ await pageAge.or(page.getByRole('button',{name:'Jouer en tant qu’invité',exact:true})).first().waitFor({state:'visible',timeout});
+ if(await pageAge.isVisible())await pageAge.click({timeout});
  await page.getByRole('button',{name:'Jouer en tant qu’invité',exact:true}).click({timeout});
  await page.locator('#onlineName').fill('TestAuto '+i,{timeout});
  if(room){
@@ -137,6 +140,9 @@ try{
  returned.on('dialog',d=>d.accept());
  await returned.goto(URL,{waitUntil:'domcontentloaded'});
  await returned.evaluate(async()=>{await openOnlineSetup();});
+ const returnedAge=returned.getByRole('button',{name:'J’ai 14 ans ou plus',exact:true});
+ await returnedAge.or(returned.getByRole('button',{name:'Jouer en tant qu’invité',exact:true})).first().waitFor({state:'visible',timeout});
+ if(await returnedAge.isVisible())await returnedAge.click({timeout});
  await returned.getByRole('button',{name:'Jouer en tant qu’invité',exact:true}).click({timeout});
  await returned.locator('#onlineSetupMode').waitFor({state:'visible',timeout});
  await returned.evaluate(c=>connectOnline('get',c),code);
@@ -183,6 +189,9 @@ try{
   try{
    const p=page.isClosed()?await context.newPage():page;
    if(p.url()==='about:blank')await p.goto(URL,{waitUntil:'domcontentloaded'});
+   // Only isolated test-owned sessions: permit cleanup on a newly opened tab.
+   await p.evaluate(async()=>{sessionStorage.setItem('tock-online-age-v1','yes');});
+   await p.reload({waitUntil:'domcontentloaded'});
    await p.evaluate(async()=>{const {b,auth}=await getAuthContext();if(auth.currentUser?.isAnonymous)await b.deleteUser(auth.currentUser);});
   }catch{console.warn('An anonymous test account could not be removed');}
   await context.close();

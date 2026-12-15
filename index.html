@@ -178,6 +178,7 @@ function recordLocalStats(game,outcome){if(onlineView||!game?.statsOwner||!game.
 }
 let statSyncBusy=false,statRetry=null,statOpenSeq=0,statGames=[],statLimited=false,statFilter='all',statUid=null,statTab='overview';
 async function syncLocalStats(){
+ if(!onlineAgeAllowed())return;
  const identity=localStatsIdentity();if(!identity||statSyncBusy||navigator.onLine===false)return;const uid=identity.uid,key='tock-stats-pending-v1:'+uid;if(!pendingStats(uid).length)return;statSyncBusy=true;clearTimeout(statRetry);
  try{const {auth}=await getAuthContext();if(auth.currentUser?.uid!==uid||auth.currentUser.isAnonymous)return;const client=await getOnlineClient();if(client.uid!==uid)return;
  for(const result of pendingStats(uid).slice(0,12)){if(auth.currentUser?.uid!==uid||auth.currentUser.isAnonymous||localStatsIdentity()?.uid!==uid)break;try{const res=await client.request({op:'statsSync',ownerUid:uid,result});if(res?.ok&&res.id===result.id)writeLocal(key,pendingStats(uid).filter(x=>x.id!==result.id));}catch(e){if(['functions/resource-exhausted','functions/unauthenticated','functions/permission-denied'].includes(e.code))break;}}
@@ -199,7 +200,7 @@ function renderStats(){if(onlineScreen!=='stats'||!statUid||localStatsIdentity()
 function setStatFilter(v){statFilter=v;renderStats();}
 function setStatTab(v){if(!['overview','play','speed','history'].includes(v))return;statTab=v;renderStats();}
 async function showStats(){
- if(onlineBusy||onlineView||botAnimation||dealAnimation)return;const identity=localStatsIdentity();if(!identity){openOnlineSetup();return;}
+ if(onlineBusy||onlineView||botAnimation||dealAnimation)return;if(!onlineAgeAllowed()){homeTarget='stats';openOnlineSetup();return;}const identity=localStatsIdentity();if(!identity){openOnlineSetup();return;}
  clearTimeout(botTimer);onlineScreen='stats';statUid=identity.uid;statFilter='all';statTab='overview';statGames=[];statLimited=false;const seq=++statOpenSeq;
  onlineOverlay('<div class="eyebrow">Ton espace joueur</div><h1>Mes statistiques</h1><p>'+esc(identity.label)+' · résultats privés</p><label class="online-label">Mode de jeu<select class="online-choice" onchange="setStatFilter(this.value)"><option value="all">Tous les modes</option><option value="online">En ligne · vérifiées</option><option value="human">En ligne · 4 humains</option><option value="mixed">En ligne · avec IA</option><option value="offline">Local · non vérifiées</option><option value="solo">Solo local</option><option value="shared">Multijoueur local</option></select></label><p id="statsStatus" class="muted" role="status">Chargement…</p><div id="statsBody"></div><button class="mode" onclick="showStats()">Actualiser</button><button class="resume-btn" onclick="onlineScreen=\'\';showStart()">Retour au menu</button>');
  renderStats();const current=()=>seq===statOpenSeq&&onlineScreen==='stats'&&localStatsIdentity()?.uid===identity.uid;
@@ -589,19 +590,42 @@ const firebaseConfig = {
   "appId": "1:734374142471:web:c776b52552703c775180a2"
 };
 let onlineClientPromise,authContextPromise,accountChoice=false,accountReturn={code:'',seat:null};
+// Session-only self-declaration. Not proof of age or a server-side control.
+let onlineAgeConfirmed=false;
+try{onlineAgeConfirmed=sessionStorage.getItem('tock-online-age-v1')==='yes';}catch(_){}
+function onlineAgeAllowed(){return onlineAgeConfirmed===true;}
+function showOnlineAgeGate(code='',seat=null){
+ if(onlineBusy||onlineView||botAnimation||dealAnimation)return;
+ accountReturn={code,seat};clearTimeout(botTimer);onlineScreen='ageGate';
+ onlineOverlay('<div class="eyebrow">Jeu en ligne</div><h1>Avant de jouer en ligne</h1><p>Pour le moment, le jeu en ligne est réservé aux personnes de 14 ans et plus, même en mode invité.</p><p>On ne te demande pas ta date de naissance. Ta confirmation est gardée seulement pour cette session du navigateur.</p><button class="mode primary" onclick="confirmOnlineAge()">J’ai 14 ans ou plus</button><button class="mode" onclick="declineOnlineAge()">Jouer en local<small>Pour tous les âges, sans compte</small></button><button onclick="showAccountPrivacy()">Confidentialité et compte</button><button class="resume-btn" onclick="exitInvite()">Retour au menu</button>');
+}
+function confirmOnlineAge(){
+ if(onlineScreen!=='ageGate'||onlineBusy||onlineView)return;
+ onlineAgeConfirmed=true;
+ try{sessionStorage.setItem('tock-online-age-v1','yes');}catch(_){}
+ const {code,seat}=accountReturn;return openOnlineSetup(code,seat);
+}
+function declineOnlineAge(){
+ if(onlineScreen!=='ageGate'||onlineBusy||onlineView)return;
+ onlineAgeConfirmed=false;
+ try{sessionStorage.removeItem('tock-online-age-v1');}catch(_){}
+ exitInvite();showLocalSetup();
+}
 function getAuthContext(){
+ if(!onlineAgeAllowed())return Promise.reject(Error('Confirme ton âge avant de jouer en ligne.'));
  if(!authContextPromise)authContextPromise=(async()=>{const base='https://www.gstatic.com/firebasejs/13.4.0/';const [a,b,c,d]=await Promise.all([import(base+'firebase-app.js'),import(base+'firebase-auth.js'),import(base+'firebase-functions.js'),import(base+'firebase-firestore.js')]);const app=a.getApps().length?a.getApp():a.initializeApp(firebaseConfig);const auth=b.getAuth(app);await auth.authStateReady();return {a,b,c,d,app,auth};})().catch(e=>{authContextPromise=undefined;throw e;});return authContextPromise;
 }
 function getOnlineClient(){
+ if(!onlineAgeAllowed())return Promise.reject(Error('Confirme ton âge avant de jouer en ligne.'));
  if(!onlineClientPromise)onlineClientPromise=(async()=>{const {b,c,d,app,auth}=await getAuthContext();const user=auth.currentUser;if(!user)throw Error('Choisis un mode de connexion.');const call=c.httpsCallable(c.getFunctions(app,'northamerica-northeast1'),'room'),db=d.getFirestore(app);return {uid:user.uid,request:async data=>(await call(data)).data,subscribe:(code,onView,onError)=>d.onSnapshot(d.doc(db,'rooms',code,'views',user.uid),snap=>{if(snap.exists())onView(JSON.parse(snap.data().json));else if(!snap.metadata.fromCache)onView({revoked:true});},onError)};})().catch(e=>{onlineClientPromise=undefined;throw e;});return onlineClientPromise;
 }
 function authError(e){const codes={'auth/operation-not-allowed':'Cette méthode doit être activée dans Firebase.','auth/unauthorized-domain':'Le domaine du jeu doit être autorisé dans Firebase.','auth/popup-blocked':'Autorise les fenêtres de connexion dans ton navigateur.','auth/popup-closed-by-user':'Connexion annulée.','auth/invalid-credential':'Courriel ou mot de passe invalide.','auth/email-already-in-use':'Ce courriel a déjà un compte. Utilise Se connecter.','auth/weak-password':'Choisis un mot de passe d’au moins 6 caractères.','auth/credential-already-in-use':'Ce compte existe déjà. Utilise la connexion à un compte existant.'};return codes[e?.code]||e?.message||'Connexion indisponible.';}
 function showAccountChoice(code='',seat=null){
- if(onlineBusy||onlineView)return;clearTimeout(botTimer);accountReturn={code,seat};onlineScreen='account';
+ if(onlineBusy||onlineView)return;if(!onlineAgeAllowed()){showOnlineAgeGate(code,seat);return;}clearTimeout(botTimer);accountReturn={code,seat};onlineScreen='account';
  onlineOverlay('<div class="eyebrow">Ton espace joueur</div><h1>Comment veux-tu jouer?</h1><p>Retrouve tes parties sur tes appareils avec un compte, ou joue sans compte.</p><button class="mode primary" onclick="accountAuth(&quot;google&quot;)">Continuer avec Google</button><button class="mode" onclick="accountAuth(&quot;apple&quot;)">Continuer avec Apple</button><button class="mode" onclick="showEmailAccount()">Connexion par courriel</button>'+(homeTarget?'<p class="muted">Un compte permanent est nécessaire pour cet espace.</p>':'<button class="mode" onclick="accountAuth(&quot;guest&quot;)">Jouer en tant qu’invité</button>')+'<p class="muted">Un compte existant peut remplacer la session invitée sur cet appareil. Les anciens salons ne sont pas supprimés.</p><p class="online-error" id="lobbyError" role="alert"></p><button onclick="showAccountPrivacy()">Confidentialité et compte</button><button class="resume-btn" onclick="exitInvite()">Retour</button>');
 }
 function showEmailAccount(){
- if(onlineBusy)return;onlineScreen='account';onlineOverlay('<div class="eyebrow">Compte joueur</div><h1>Connexion par courriel</h1><label class="online-label">Courriel<input id="accountEmail" class="online-input" type="email" autocomplete="email"></label><label class="online-label">Mot de passe<input id="accountPassword" class="online-input" type="password" autocomplete="current-password" minlength="6"></label><button class="mode primary" onclick="accountAuth(&quot;email&quot;)">Se connecter</button><button class="mode" onclick="accountAuth(&quot;register&quot;)">Créer un compte</button><button class="mode" onclick="accountAuth(&quot;reset&quot;)">Mot de passe oublié</button><p class="online-error" id="lobbyError" role="alert"></p><button onclick="showAccountChoice(accountReturn.code,accountReturn.seat)">Retour</button>');
+ if(onlineBusy)return;if(!onlineAgeAllowed()){showOnlineAgeGate(accountReturn.code,accountReturn.seat);return;}onlineScreen='account';onlineOverlay('<div class="eyebrow">Compte joueur</div><h1>Connexion par courriel</h1><label class="online-label">Courriel<input id="accountEmail" class="online-input" type="email" autocomplete="email"></label><label class="online-label">Mot de passe<input id="accountPassword" class="online-input" type="password" autocomplete="current-password" minlength="6"></label><button class="mode primary" onclick="accountAuth(&quot;email&quot;)">Se connecter</button><button class="mode" onclick="accountAuth(&quot;register&quot;)">Créer un compte</button><button class="mode" onclick="accountAuth(&quot;reset&quot;)">Mot de passe oublié</button><p class="online-error" id="lobbyError" role="alert"></p><button onclick="showAccountChoice(accountReturn.code,accountReturn.seat)">Retour</button>');
 }
 let accountUser=null,playerProfile=null,profileAvatar='comet',profileWarning='';
 async function loadPlayerProfile(){playerProfile=null;profileWarning='';if(!accountUser||accountUser.isAnonymous)return;try{const client=await getOnlineClient();const result=await client.request({op:'profileGet'});if(result.profile&&typeof result.profile.nickname==='string'&&avatarIcon(result.profile.avatar)){playerProfile=result.profile;onlineName=playerProfile.nickname;}}catch(e){profileWarning='Profil indisponible pour le moment.';}}
@@ -609,7 +633,7 @@ function showPlayerProfile(){if(onlineBusy||onlineView||!accountUser||accountUse
 function selectProfileAvatar(k){if(onlineBusy||!avatarIcon(k))return;profileAvatar=k;document.querySelectorAll('[data-avatar]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.avatar===k)));}
 async function savePlayerProfile(){if(onlineBusy||!accountUser||accountUser.isAnonymous)return;const nickname=$('profileNickname')?.value.trim()||'';setOnlineError('');lockOnline(true);try{const client=await getOnlineClient();const result=await client.request({op:'profileSave',nickname,avatar:profileAvatar});if(!result.profile)throw Error('Profil non enregistré.');playerProfile=result.profile;onlineName=playerProfile.nickname;profileWarning='';lockOnline(false);showOnlineSetup(accountReturn.code,accountReturn.seat);}catch(e){setOnlineError(onlineErr(e));}finally{lockOnline(false);}}
 async function accountAuth(method){
- if(onlineBusy||onlineView)return;const email=$('accountEmail')?.value.trim()||'',password=$('accountPassword')?.value||'';setOnlineError('');lockOnline(true);
+ if(onlineBusy||onlineView)return;if(!onlineAgeAllowed()){showOnlineAgeGate(accountReturn.code,accountReturn.seat);return;}const email=$('accountEmail')?.value.trim()||'',password=$('accountPassword')?.value||'';setOnlineError('');lockOnline(true);
  try{const {b,auth}=await getAuthContext();const old=auth.currentUser;let result;
  if(method==='reset'){if(!email)throw Error('Entre ton courriel.');await b.sendPasswordResetEmail(auth,email);setOnlineError('Si ce compte existe, un courriel de réinitialisation sera envoyé.');return;}
  if(method==='guest'){if(old&&!old.isAnonymous)await b.signOut(auth);result=auth.currentUser?{user:auth.currentUser}:await b.signInAnonymously(auth);}
@@ -653,7 +677,7 @@ function openNotificationItem(item){if(tutorial||onlineBusy||botAnimation||dealA
 async function refreshNotifications(force=false){if(!notifyUid||accountUser?.uid!==notifyUid||notifyBusy)return;const epoch=notifyEpoch;notifyBusy=true;try{if(force||(!document.hidden&&(onlineView||notifyOpen||['setup','friends','profile'].includes(onlineScreen)))){const client=await getOnlineClient();const result=await client.request({op:'notifications'});if(epoch!==notifyEpoch)return;notifyRooms=Array.isArray(result.rooms)?result.rooms:[];notifyLoaded=true;notifyError=result.limited?'Liste limitée aux 50 salons par catégorie.':'';if(force&&socialEligible()&&!socialBusy){try{const next=await client.request({op:'socialList'});if(epoch!==notifyEpoch)return;if(!socialBusy){socialCache=next;renderFriends();}}catch(e){}}renderNotifications();}}catch(e){if(epoch===notifyEpoch){notifyError='Notifications indisponibles : '+onlineErr(e);renderNotifications();}}finally{if(epoch===notifyEpoch){notifyBusy=false;scheduleNotifications();}}}
 function accountPanel(){if(!accountUser)return '';const guest=accountUser.isAnonymous,label=guest?'Mode invité':playerProfile?.nickname||accountUser.displayName||'Compte joueur';return '<div class="account-summary"><b>'+esc((avatarIcon(playerProfile?.avatar)?avatarIcon(playerProfile.avatar)+' ':'')+label)+'</b><div class="profile-actions">'+(!guest?'<button onclick="showPlayerProfile()">'+(playerProfile?'Modifier mon profil':'Créer mon profil')+'</button>':'')+(socialEligible()?'<button onclick="showFriends()">Mes amis<span id="friendCount"></span></button>':'')+(!guest?'<button onclick="showStats()">Mes statistiques</button><button onclick="showSafetyList()">Joueurs bloqués</button><button id="moderationEntry" hidden onclick="showModeration()">Modération</button>':'')+'<button onclick="openNotifications()">🔔 Notifications <span id="notifyAccountCount"></span></button>'+'<button onclick="showAccountPrivacy()">Confidentialité</button><button onclick="signOutAccount()">'+(guest?'Changer de connexion':'Se déconnecter')+'</button></div></div>'+(profileWarning?'<p class="muted">'+esc(profileWarning)+'</p>':'');}
 async function openOnlineSetup(code='',seat=null){
- if(onlineBusy||onlineView)return;accountReturn={code,seat};clearTimeout(botTimer);onlineScreen='account';onlineOverlay('<h1>Jouer en ligne</h1><p>Connexion…</p><p class="online-error" id="lobbyError" role="alert"></p>');lockOnline(true);
+ if(onlineBusy||onlineView)return;if(!onlineAgeAllowed()){showOnlineAgeGate(code,seat);return;}accountReturn={code,seat};clearTimeout(botTimer);onlineScreen='account';onlineOverlay('<h1>Jouer en ligne</h1><p>Connexion…</p><p class="online-error" id="lobbyError" role="alert"></p>');lockOnline(true);
  try{const {auth}=await getAuthContext();if(accountUser?.uid!==auth.currentUser?.uid){resetSocial();onlineClientPromise=undefined;onlineName='';}accountUser=auth.currentUser;await loadPlayerProfile();lockOnline(false);if(accountUser&&!accountUser.isAnonymous){accountChoice=true;showOnlineSetup(code,seat);}else if(accountUser&&accountChoice&&!homeTarget)showOnlineSetup(code,seat);else showAccountChoice(code,seat);}catch(e){lockOnline(false);showAccountChoice(code,seat);setOnlineError(authError(e));}
 }
 async function loadMyRooms(){
@@ -720,6 +744,7 @@ async function roomPulse(){
 function setOnlineBar(){const bar=$('onlineBar');bar.classList.toggle('hidden',!onlineView);bar.innerHTML=onlineView?'<b>En ligne · '+esc(onlineView.code)+'</b><span>'+esc(onlineMessage)+'</span><button onclick="showOnlineLobby()">Salon</button><button onclick="refreshOnline()">Actualiser</button>':'';renderRelayPanel();}
 function setupKinds(){const p=setupColor,k=['bot','bot','bot','bot'];k[p]='host';if(onlineSetupMode==='coop')k[partner(p)]='guest';else if(onlineSetupMode==='versus')k[(p+1)%4]='guest';else if(onlineSetupMode==='three'){k[(p+1)%4]='guest';k[partner(p)]='guest';}else for(let i=0;i<4;i++)if(i!==p)k[i]='guest';return k;}
 function showOnlineSetup(code='',seat=null){
+ if(!onlineAgeAllowed()){showOnlineAgeGate(code,seat);return;}
  if(!accountUser){openOnlineSetup(code,seat);return;}accountReturn={code,seat};
  onlineInviteSeat=Number.isInteger(seat)&&seat>=0&&seat<4?seat:null;
  if(onlineBusy)return;if(finishHomeAccount())return;if(homeTarget&&accountUser.isAnonymous){showAccountChoice(code,seat);return;}rememberStatsAccount();syncLocalStats().catch(()=>{});onlineScreen='setup';initNotifications();scheduleSocial(0);clearTimeout(botTimer);onlineErrorText='';onlineName=playerProfile?.nickname||onlineName||setupNames[setupColor]||'';onlineJoinCode=String(code||onlineJoinCode||'').toUpperCase();
