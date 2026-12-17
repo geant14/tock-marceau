@@ -158,3 +158,5 @@ for(const [level,offset] of [['easy',0],['normal',100],['hard',200]]){
   console.log(level+': '+JSON.stringify(turnsByGame)+' tours; total '+turnsByGame.reduce((a,b)=>a+b,0));
  });
 }
+
+test('Valet : à exactement 11 cases, capture et échange sont deux coups distincts',()=>{const b=board(T(0,3),T(4,14));const both=acts(b,'V').filter(a=>moved(a,0,'track',14));assert.equal(both.length,2);assert.ok(both.some(a=>a.type==='move'&&moved(a,4,'reserve',-1)));assert.ok(both.some(a=>a.type==='échange'&&moved(a,4,'track',3)));for(const type of ['move','échange']){const g=playable(board(T(0,3),T(4,14)),'V');play(g,a=>a.type===type&&moved(a,0,'track',14));assert.equal(g.b[4].zone,type==='move'?'reserve':'track');assert.equal(g.b[4].pos,type==='move'?-1:3);}});

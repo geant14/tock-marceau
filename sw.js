@@ -1,7 +1,7 @@
 'use strict';
 // Cache only the public game shell. No account data or API responses.
 const PREFIX='tock-marceau-shell-';
-const CACHE=PREFIX+'v5';
+const CACHE=PREFIX+'v6';
 const ROOT=new URL(self.registration.scope);
 const INDEX=new URL('index.html',ROOT).href;
 const ASSETS=['manifest.webmanifest','icons/tock-192.png','icons/tock-512.png','icons/tock-180.png'].map(p=>new URL(p,ROOT).href);
